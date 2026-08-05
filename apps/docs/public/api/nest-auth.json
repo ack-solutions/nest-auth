@@ -1657,6 +1657,16 @@
       "post": {
         "operationId": "MfaController_setupTotp",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthSetupTotpRequestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -4446,7 +4456,7 @@
   "info": {
     "title": "@ackplus/nest-auth API",
     "description": "Authentication & authorization API for **@ackplus/nest-auth**.\n\n### Conventions\n- **Base URL** — routes are shown relative to your app’s global prefix. The reference example app uses `/api`, so a route like `POST /auth/login` is called at `POST /api/auth/login`.\n- **Auth** — most endpoints require a Bearer access token: `Authorization: Bearer <accessToken>`. The **Admin** endpoints use an httpOnly session cookie set by `POST /auth/admin/login`.\n- **Token modes** — in *header* mode (default) tokens are returned in the response body; in *cookie* mode they are set as httpOnly cookies. Controlled by `accessTokenType`.\n- **Errors** — failures return `{ statusCode, error, message, code }`; the machine-readable `code` is the value to branch on.\n\nBrowse by section in the sidebar: **Authentication**, **Password**, **Verification**, **Passwordless**, **MFA**, and the **Admin** groups.",
-    "version": "2.8.0",
+    "version": "2.8.4",
     "contact": {}
   },
   "tags": [
@@ -5941,6 +5951,23 @@
         "required": [
           "method"
         ]
+      },
+      "NestAuthSetupTotpRequestDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Account label shown in the authenticator app (under the issuer). Defaults to the user's email. Use it to disambiguate multiple accounts of the same person — e.g. `\"ada@acme.com (Acme Corp)\"` in a multi-tenant app.",
+            "example": "ada@acme.com (Acme Corp)",
+            "maxLength": 128
+          },
+          "deviceName": {
+            "type": "string",
+            "description": "Human-readable name stored for this authenticator device (not shown in the app). Defaults to `{appName} : {email}`.",
+            "example": "iPhone Authenticator",
+            "maxLength": 128
+          }
+        }
       },
       "NestAuthVerifyTotpSetupRequestDto": {
         "type": "object",
