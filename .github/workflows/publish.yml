@@ -70,22 +70,33 @@ jobs:
           sed -i -E "s/^version: .*/version: ${{ steps.version.outputs.version }}/" \
             packages/nest_auth_flutter/pubspec.yaml
 
-      - name: Commit & push version changes
+      - name: Build packages
+        # Build only the publishable libraries (+ admin UI bundle), NOT the
+        # example apps / docs site — those are private and not needed to publish.
+        #
+        # Runs BEFORE the release commit (and after the version bump above) so
+        # the OpenAPI spec is regenerated with the just-bumped `info.version`
+        # and the refreshed tracked copies get committed below. Building after
+        # the commit — as this step used to — regenerated the spec into the
+        # runner's tree but discarded it, so the committed OpenAPI JSON drifted
+        # stale on every release.
+        run: pnpm exec turbo run build --filter="./packages/*"
+
+      - name: Commit & push version changes + regenerated OpenAPI
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          # `git add -A` captures the version bumps AND the regenerated OpenAPI
+          # JSON (apps/docs/**, packages/nest-auth-admin/src/data). Build output
+          # under dist/ / .next/ / build/ / out/ is gitignored, so it is not
+          # committed.
           if ! git diff --quiet; then
             git add -A
             git commit -m "chore(release): v${{ steps.version.outputs.version }}"
             git push origin main
           fi
-
-      - name: Build packages
-        # Build only the publishable libraries (+ admin UI bundle), NOT the
-        # example apps / docs site — those are private and not needed to publish.
-        run: pnpm exec turbo run build --filter="./packages/*"
 
       - name: Publish packages
         shell: bash
