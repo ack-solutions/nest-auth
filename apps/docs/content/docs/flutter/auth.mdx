@@ -196,6 +196,16 @@ final res = await auth.verifyForgotPasswordOtp(
 final resetToken = (res['token'] ?? res['resetToken']) as String;
 ```
 
+With an ISOLATED backend, pass `tenantId` to `forgotPassword` and `verifyForgotPasswordOtp`. If the backend sets `tenant.discoverOnLogin.passwordReset` *(2.20.0)*, leave it out: the verify answer may then be `requiresTenantSelection` with a reset token per tenant:
+
+```dart
+final res = await auth.verifyForgotPasswordOtp(email: 'a@b.com', code: enteredCode);
+if (res['requiresTenantSelection'] == true) {
+  final tenant = await showTenantPicker(NestAuthClient.resetTenantsOf(res)); // each has resetToken
+  await auth.resetPassword(token: tenant.resetToken!, newPassword: newPassword);
+}
+```
+
 **Step 3 — set the new password** using that token:
 
 ```dart
@@ -208,7 +218,7 @@ await auth.resetPassword(
 The signatures:
 
 ```dart
-Future<Map<String, dynamic>> forgotPassword({String? email, String? phone});
+Future<Map<String, dynamic>> forgotPassword({String? email, String? phone, String? tenantId});
 
 Future<Map<String, dynamic>> verifyForgotPasswordOtp({
   String? email,

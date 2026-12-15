@@ -192,6 +192,8 @@ export interface ILoginTenantOption {
     id: string;
     slug?: string;
     name?: string;
+    /** App fields added by `tenant.discoverOnLogin.describeTenants` (logo, town, ...). */
+    metadata?: Record<string, unknown>;
 }
 
 /**

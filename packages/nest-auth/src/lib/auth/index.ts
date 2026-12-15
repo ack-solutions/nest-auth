@@ -32,6 +32,7 @@ export * from './services/otp-flow.service';
 export * from './services/logout.service';
 export * from './services/session-token.service';
 export * from './services/invite.service';
+export * from './services/login-tenant-discovery.service';
 
 // Controllers
 export * from './controllers/auth.controller';

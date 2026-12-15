@@ -56,7 +56,7 @@ import { OtpFlowService } from './otp-flow.service';
 import { LogoutService } from './logout.service';
 import { SessionTokenService } from './session-token.service';
 import { DisposableEmailService } from './disposable-email.service';
-import { LoginTenantDiscoveryService } from './login-tenant-discovery.service';
+import { LoginTenantDiscoveryService, type TenantDiscoveryMatch } from './login-tenant-discovery.service';
 import { PasswordlessCodeRequestedEvent } from '../events/passwordless-code-requested.event';
 import { chain, omit, pick } from 'lodash';
 import { NestAuthRole } from '../../role/entities/role.entity';
@@ -419,6 +419,22 @@ export class AuthService {
                 });
             }
 
+            // An account matched by the provider's verified email
+            // (`matchSocialByEmail`) gets the provider linked now that it was picked.
+            // An account linked to ANOTHER account of this provider since the
+            // token was issued is refused, never given a second link.
+            if (redeemed.subject) {
+                const existing = await provider.findIdentityByUserId(redeemed.user.id);
+                if (!existing) {
+                    await provider.linkToUser(redeemed.user.id, redeemed.subject, redeemed.subjectMetadata || {});
+                } else if (existing.providerId !== redeemed.subject) {
+                    throw new UnauthorizedException({
+                        message: 'This sign-in has expired or was already used. Please sign in again.',
+                        code: ERROR_CODES.TENANT_SELECTION_INVALID,
+                    });
+                }
+            }
+
             const input = {
                 providerName: redeemed.providerName,
                 credentials: {},
@@ -464,6 +480,11 @@ export class AuthService {
     ): Promise<AuthResponseDto> {
         const provider = this.getLoginProvider(input);
 
+        // `resolveGuard`: the server decides the guard when the body names none
+        // (and refuses a body guard that disagrees).
+        const guard = await this.tenantDiscovery.resolveGuard(input.guard);
+        if (guard) input = { ...input, guard } as NestAuthLoginRequestDto;
+
         if (!provider.tenantDiscovery) {
             // This provider can't find its tenant (e.g. passwordless codes are
             // issued per tenant): same answer as without the option.
@@ -471,13 +492,15 @@ export class AuthService {
         }
 
         let validated: AuthProviderUser | null = null;
-        let matches: Array<{ user: NestAuthUser; tenant: { id: string; slug?: string; name?: string } }>;
+        let matches: TenantDiscoveryMatch[];
 
         if (provider.tenantDiscovery === 'password') {
-            const result = await this.tenantDiscovery.discoverByPassword(provider, input.credentials, input.guard);
+            const result = await this.tenantDiscovery.discoverByPassword(provider, input.credentials, guard);
             audit.checkedTenantIds = result.checkedTenantIds;
             matches = result.matches;
             if (!matches.length) {
+                // `reportInactive`: the password was right, the account is off.
+                if (result.inactive.length) this.tenantDiscovery.throwInactive(result.inactive);
                 throw new UnauthorizedException({ message: 'Invalid credentials', code: ERROR_CODES.INVALID_CREDENTIALS });
             }
         } else {
@@ -485,10 +508,11 @@ export class AuthService {
             if (!validated?.userId) {
                 throw new UnauthorizedException({ message: 'Invalid credentials', code: ERROR_CODES.INVALID_CREDENTIALS });
             }
-            const result = await this.tenantDiscovery.discoverBySubject(provider, validated.userId, input.guard);
+            const result = await this.tenantDiscovery.discoverBySubject(provider, validated, guard);
             audit.checkedTenantIds = result.checkedTenantIds;
             matches = result.matches;
             if (!matches.length) {
+                if (result.inactive.length) this.tenantDiscovery.throwInactive(result.inactive);
                 throw new BadRequestException({
                     message: 'This sign-in is not linked to an account in any tenant yet. Choose your tenant to continue.',
                     code: ERROR_CODES.TENANT_ID_REQUIRED,
@@ -497,7 +521,12 @@ export class AuthService {
         }
 
         if (matches.length === 1) {
-            const [{ user: matchedUser, tenant }] = matches;
+            const [{ user: matchedUser, tenant, via }] = matches;
+            if (via === 'email' && validated) {
+                // Matched by the provider's verified email: link the provider
+                // to this account (never creates one).
+                await provider.linkToUser(matchedUser.id, validated.userId, validated.metadata || {});
+            }
             const user = validated ? await this.applyProviderVerification(matchedUser, validated) : matchedUser;
             return this.completeLogin({
                 // Hooks and events see the tenant the login resolved to.
@@ -510,14 +539,16 @@ export class AuthService {
             });
         }
 
-        const { selectionToken, expiresAt } = await this.tenantDiscovery.issueSelectionToken(
-            matches as any,
-            { p: provider.providerName, ...(input.guard ? { g: input.guard } : {}) },
-        );
+        const linkOnPick = validated && matches.some((m) => m.via === 'email');
+        const { selectionToken, expiresAt } = await this.tenantDiscovery.issueSelectionToken(matches, {
+            p: provider.providerName,
+            ...(guard ? { g: guard } : {}),
+            ...(linkOnPick ? { s: validated!.userId, m: validated!.metadata || {} } : {}),
+        });
 
         return {
             requiresTenantSelection: true,
-            tenants: matches.map(({ tenant }) => ({ id: tenant.id, slug: tenant.slug, name: tenant.name })),
+            tenants: await this.tenantDiscovery.describe(matches.map((m) => m.tenant)),
             selectionToken,
             expiresAt: expiresAt.toISOString(),
         } as any as AuthResponseDto;

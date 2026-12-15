@@ -104,7 +104,7 @@ if (cfg.multipleAccounts?.enabled) { /* show switcher */ }
 
 ### `selectLoginTenant(dto, options?) => Promise<IAuthResponse>`
 
-ISOLATED mode with the backend's `tenant.discoverOnLogin`: a `login()` without `tenantId` that matched several tenants returns `requiresTenantSelection: true`, `tenants` and a single-use `selectionToken`, and stores nothing. Pass the token and the chosen tenant here; the result is handled exactly like `login()` (check `isRequiresMfa`).
+ISOLATED mode with the backend's `tenant.discoverOnLogin`: a `login()` without `tenantId` that matched several tenants returns `requiresTenantSelection: true`, `tenants` (each may carry `metadata` from the backend's `describeTenants`) and a single-use `selectionToken`, and stores nothing. Pass the token and the chosen tenant here; the result is handled exactly like `login()` (check `isRequiresMfa`).
 
 ```ts
 const res = await auth.login({ providerName: 'email', credentials: { email, password } });
@@ -127,8 +127,8 @@ await auth.switchTenant({ tenantId: 'tenant-acme' });
 
 | Method | Purpose |
 |---|---|
-| `forgotPassword(dto)` | Initiate reset (server emits event with code) |
-| `verifyForgotPasswordOtp(dto)` | Trade the code for a `resetToken` |
+| `forgotPassword(dto)` | Initiate reset (server emits event with code). ISOLATED: pass `tenantId`, or leave it out when the backend sets `tenant.discoverOnLogin.passwordReset` (2.20.0) |
+| `verifyForgotPasswordOtp(dto)` | Trade the code for a `resetToken`. Without a tenant it may answer `requiresTenantSelection` with `tenants[].resetToken` (2.20.0) |
 | `resetPassword(dto)` | Final reset using the token |
 | `changePassword(dto)` | Authenticated change with old password. This session stays signed in; the user's other sessions are signed out (2.19.0) |
 

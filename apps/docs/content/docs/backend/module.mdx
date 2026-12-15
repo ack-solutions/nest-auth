@@ -159,6 +159,11 @@ tenant?: {
     enabled?: boolean;
     maxTenants?: number;                        // default: 10
     selectionTokenTtl?: number | string;        // default: '5m'
+    reportInactive?: boolean;                   // 2.20.0, default false — ACCOUNT_/TENANT_/MEMBERSHIP_INACTIVE after a proven sign-in
+    resolveGuard?: (request) => string | null | undefined | Promise<…>;  // 2.20.0 — server-chosen guard; a differing body guard → GUARD_MISMATCH
+    describeTenants?: (tenants, { request }) => Array<{ id; metadata? }> | Promise<…>; // 2.20.0 — logo, town, … per option
+    matchSocialByEmail?: boolean;               // 2.20.0, default false — verified provider email finds unlinked accounts
+    passwordReset?: boolean;                    // 2.20.0, default false — forgot-password without tenantId
   };
 };
 defaultTenantOptions?: IDefaultTenantOptions;

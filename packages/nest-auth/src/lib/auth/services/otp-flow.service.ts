@@ -16,6 +16,8 @@ export interface CreateOtpParams {
     otpOptions?: IOtpOptions | null;
     /** When true (default), deletes existing rows for the same userId + type before insert */
     replaceExisting?: boolean;
+    /** Use this plaintext instead of generating one (one code shared by several accounts). */
+    plainCode?: string;
 }
 
 /**
@@ -92,7 +94,7 @@ export class OtpFlowService {
             type,
             expiresAt,
         });
-        const plainCode = await this.generatePlainCode(otpOptions ?? undefined);
+        const plainCode = params.plainCode ?? (await this.generatePlainCode(otpOptions ?? undefined));
         await entity.setCode(plainCode);
 
         await this.otpRepository.save(entity);

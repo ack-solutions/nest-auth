@@ -75,12 +75,13 @@ export class AuthEventsListener {
 | `User2faEnabledEvent` | `NestAuthEvents.TWO_FACTOR_ENABLED` | `user` |
 | `User2faDisabledEvent` | `NestAuthEvents.TWO_FACTOR_DISABLED` | `user` |
 | *(plain payload)* | `NestAuthEvents.MFA_DEVICE_REMOVED` | `userId`, `deviceId` — a TOTP device was removed by its owner. *(2.19.0)* |
+| *(plain payload)* | `NestAuthEvents.TENANT_DISCOVERY_CAPPED` | `providerName`, `userIds`, `found`, `maxTenants`, `droppedTenantIds` — a login without a tenant found more active tenants than `tenant.discoverOnLogin.maxTenants`; the dropped ones can only sign in by naming the tenant. *(2.20.0)* |
 
 ## Password
 
 | Event | Constant | Payload |
 |---|---|---|
-| `PasswordResetRequestedEvent` | `NestAuthEvents.PASSWORD_RESET_REQUESTED` | `user`, `code`, `channel` |
+| `PasswordResetRequestedEvent` | `NestAuthEvents.PASSWORD_RESET_REQUESTED` | `user`, `code`, `channel`. With `tenant.discoverOnLogin.passwordReset` and no `tenantId` *(2.20.0)*: also `users` and `tenantIds`, every account the one code covers. Send one message to `user` |
 | `PasswordResetEvent` | `NestAuthEvents.PASSWORD_RESET` | `user` |
 | `UserPasswordChangedEvent` | `NestAuthEvents.PASSWORD_CHANGED` | `user` |
 

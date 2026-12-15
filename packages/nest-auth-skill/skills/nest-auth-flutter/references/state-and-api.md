@@ -86,7 +86,7 @@ Future<void> tenantLogin(NestAuthController auth, String tenantId, String email,
 
 Resolve a tenant from a slug with the public endpoint `GET /auth/tenants/lookup?slug=...` (see `rest-api.md`).
 
-ISOLATED backend with `tenant.discoverOnLogin`: skip the tenant step. Log in without `tenantId`; when several tenants match, the response lists them and the member picks one:
+ISOLATED backend with `tenant.discoverOnLogin`: skip the tenant step. Log in without `tenantId`; when several tenants match, the response lists them and the member picks one. `LoginTenantOption.metadata` holds the backend's `describeTenants` fields (logo, town). From 2.20.0, `verifyMfa(trustDevice: true)` stores the trust token and the client sends it as the `nest_auth_device_trust` header, so a trusted device skips MFA (also on these logins); `clearTrustToken()` forgets it. `forgotPassword` takes `tenantId`; with the backend's `passwordReset`, leave it out and read `NestAuthClient.resetTenantsOf(res)` (each has `resetToken`) from `verifyForgotPasswordOtp`:
 
 ```dart
 import 'package:nest_auth_flutter/nest_auth_flutter.dart';

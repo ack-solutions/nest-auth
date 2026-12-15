@@ -15,8 +15,15 @@ NestAuthModule.forRoot({
     enabled: true,
     mode: TenantModeEnum.ISOLATED,
     discoverOnLogin: true,                 // off by default
-    // or tune it:
-    // discoverOnLogin: { maxTenants: 10, selectionTokenTtl: '5m' },
+    // or tune it (every option below is optional):
+    // discoverOnLogin: {
+    //   maxTenants: 10, selectionTokenTtl: '5m',
+    //   reportInactive: true,                       // 2.20.0 — say "suspended" after a proven sign-in
+    //   resolveGuard: (req) => req.headers['x-app'] === 'portal' ? 'web' : null, // 2.20.0
+    //   describeTenants: async (tenants) => …,      // 2.20.0 — logo, town, … per option
+    //   matchSocialByEmail: true,                   // 2.20.0 — first Google sign-in finds the tenant
+    //   passwordReset: true,                        // 2.20.0 — forgot password without the tenant
+    // },
   },
 });
 ```
@@ -26,7 +33,7 @@ NestAuthModule.forRoot({
 | Provider | How the tenant is found |
 | --- | --- |
 | `email`, `phone` | The password is checked against the account in **each** tenant that has this email/phone, inside **one** login attempt (one rate-limit hit, one lockout decision). |
-| Google, Apple, Facebook, GitHub, `jwt`, custom `SocialAuthProvider` | The provider token is verified **once**; every tenant where **this provider account** (its `sub` / account id) is already linked matches. Email alone never matches. |
+| Google, Apple, Facebook, GitHub, `jwt`, custom `SocialAuthProvider` | The provider token is verified **once**; every tenant where **this provider account** (its `sub` / account id) is already linked matches. Email alone never matches — unless you turn on [`matchSocialByEmail`](#first-social-sign-in-matchsocialbyemail). |
 | `passwordless`, other custom providers | Not supported — the login still needs `tenantId` (`400 TENANT_ID_REQUIRED`). |
 
 What comes back:
@@ -58,6 +65,71 @@ if (res.requiresTenantSelection) {
 Flutter: `client.loginWithEmail(email, password)` returns an `AuthResponse` with `requiresTenantSelection`, `tenants` and `selectionToken`; finish with `client.selectLoginTenant(selectionToken: …, tenantId: …)`. The account switcher's `addAccount` throws `AccountTenantSelectionRequiredError`; finish with `completeTenantSelection(error, tenantId)` (React) or `error.client.selectLoginTenant(...)` then `commitAccount(error.client)`.
 
 `GET /auth/client-config` returns `tenants.discoverOnLogin: true` when it's on, so the form can hide the tenant field.
+
+### Switched-off accounts (`reportInactive`)
+
+*Since 2.20.0.* By default a switched-off account looks like a wrong password: `401 INVALID_CREDENTIALS`. With `reportInactive: true`, when **no active account** matched but the password **was right** for one that is switched off, the answer says why, so the member knows to contact an admin instead of resetting the password:
+
+| Switched off | Status | `code` |
+| --- | --- | --- |
+| The account (`user.isActive = false`) | 401 | `ACCOUNT_INACTIVE` |
+| The tenant (`tenant.isActive = false`) | 403 | `TENANT_INACTIVE` |
+| The membership (`status: 'inactive'`) | 403 | `MEMBERSHIP_INACTIVE` |
+
+The body also lists `tenants: [{ id, slug, name, reason }]` (`reason` is `account`, `tenant` or `membership`). If several are off, the code follows that order. A **wrong** password still answers `INVALID_CREDENTIALS`, so nothing is said before the password is proven. For social sign-ins the provider account is the proof. Off by default: it tells someone who knows the password that the account exists.
+
+### Server-chosen guard (`resolveGuard`)
+
+*Since 2.20.0.* `guard` in the login body is chosen by the client. When several apps share one backend (a customer app and a staff portal), let the server decide instead:
+
+```ts
+discoverOnLogin: {
+  resolveGuard: (request) => (request.headers.host?.startsWith('portal.') ? 'web' : 'customer'),
+},
+```
+
+A login and a forgot-password request without `guard` use the resolved one. One whose `guard` differs is refused with `400 GUARD_MISMATCH`, so a client can't point discovery at another app's tenants. Returning `null` falls back to the body's `guard`.
+
+### Logos and other fields on each tenant (`describeTenants`)
+
+*Since 2.20.0.* The picker gets `id`, `slug` and `name`. Add your own fields (logo, town, address) without a second request:
+
+```ts
+discoverOnLogin: {
+  describeTenants: async (tenants) => {
+    const props = await this.properties.findByTenantIds(tenants.map((t) => t.id));
+    return props.map((p) => ({ id: p.tenantId, metadata: { logoUrl: p.logoUrl, city: p.city } }));
+  },
+},
+```
+
+Each option then carries `metadata`. Ids that weren't offered are ignored. If the hook throws, the options go out without `metadata` and a warning is logged, so the sign-in never fails because of it. It runs only for a **proven** sign-in with several matches, and the same goes for the reset picker below.
+
+### More tenants than `maxTenants`
+
+*Since 2.20.0.* When an email has more active tenants than `maxTenants`, the extra ones aren't checked. That is still the rule, but no longer silent: a warning is logged and `NestAuthEvents.TENANT_DISCOVERY_CAPPED` is emitted with `{ providerName, userIds, found, maxTenants, droppedTenantIds }`. To keep members under the cap, check before adding one:
+
+```ts
+const count = await loginTenantDiscovery.countLoginTenants({ email, guard: 'web' });   // LoginTenantDiscoveryService
+if (count >= 10) throw new BadRequestException('This email already belongs to 10 workspaces');
+```
+
+`countLoginTenants` counts the way discovery does: active account, tenant and membership, and with `guard`, only tenants where the account has a role for it. It is not capped. It also takes `{ phone }` or `{ providerName, providerId }`.
+
+### Trusted devices
+
+A device trusted for an account ("remember this device" on the MFA step) skips the second step on a discovery login too, both for a single match and on `login/select-tenant`. The trust belongs to the **account** in the picked tenant: a device trusted in tenant A still gets the MFA step for tenant B. Send the trust token as usual (cookie, or the `nest_auth_device_trust` header). The JS and React clients already do this. The Flutter client stores and sends it since 2.20.0.
+
+### First social sign-in (`matchSocialByEmail`)
+
+*Since 2.20.0.* Without it, a Google account that was never linked in any tenant gets `400 TENANT_ID_REQUIRED`, so the member has to know the tenant the first time. With `matchSocialByEmail: true`, the provider's **verified** email also matches accounts that have **no account of this provider linked yet**:
+
+- Only if the provider says the email is verified (`emailVerified: true`), whatever `social.requireVerifiedEmailForLinking` says.
+- An account that already has a different Google account linked is never matched.
+- One match: the provider is linked to that account and the sign-in completes. Several: the picker as above, and only the account picked gets linked.
+- No account is ever created. A new member still signs up through a tenant.
+
+Turn it on only for providers that verify email (Google, Apple, Microsoft); a custom provider decides what `emailVerified` means.
 
 **Security notes**
 
@@ -130,6 +202,19 @@ The lookup is tenant-scoped: the account in *that* tenant is found (or login fai
 > `switchTenant` is **disabled** in ISOLATED — to act under a different tenant, log in to it directly. To keep several tenants signed in at once and flip between them, use the [account switcher](/docs/recipes/multi-account-switching).
 
 ## 3. Password reset & verification carry the tenant
+
+### Without naming the tenant (`passwordReset`)
+
+*Since 2.20.0.* With `discoverOnLogin: { passwordReset: true }`, `forgot-password` and `verify-forgot-password-otp` no longer need `tenantId`:
+
+1. `POST /auth/forgot-password { email }` finds the active accounts of that email (same guard filter and cap as a login), stores **one** code for all of them and emits **one** `PASSWORD_RESET_REQUESTED`, so send one message. The event has `users` and `tenantIds` (every account the code covers); `user` is the first of them and `tenantId` is empty. The answer is the same whether or not the email has an account.
+2. `POST /auth/verify-forgot-password-otp { email, code }`:
+   - one account: `{ resetToken }`, as before;
+   - several: `{ requiresTenantSelection: true, tenants: [{ id, slug, name, metadata?, resetToken }] }`. Show the picker and send the chosen `resetToken` to `POST /auth/reset-password`.
+
+Each reset token is bound to its own account, and the code is used up on every account it covered. Resetting one tenant's password leaves the others alone. A request that names `tenantId` works as before.
+
+### Naming the tenant
 
 `forgot-password`, `verify-forgot-password-otp`, `reset-password`, and the `verify-*` requests all accept `tenantId`, and the flow is tenant-correct end to end:
 

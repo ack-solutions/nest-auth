@@ -27,6 +27,11 @@ class NestAuthClient {
 
   static const _accessKey = 'accessToken';
   static const _refreshKey = 'refreshToken';
+  static const _trustKey = 'trustToken';
+
+  /// Header the trusted-device token is sent in (the backend's
+  /// `mfa.trustDeviceStorageName`, default `nest_auth_device_trust`).
+  final String trustDeviceHeaderName;
 
   // Endpoint paths (relative to baseUrl; match the backend's auth controller).
   static const _loginPath = '/auth/login';
@@ -54,6 +59,7 @@ class NestAuthClient {
     required String baseUrl,
     TokenStorage? storage,
     http.Client? httpClient,
+    this.trustDeviceHeaderName = 'nest_auth_device_trust',
   })  : baseUrl = baseUrl.endsWith('/')
             ? baseUrl.substring(0, baseUrl.length - 1)
             : baseUrl,
@@ -66,6 +72,13 @@ class NestAuthClient {
   /// Whether an access token is currently stored.
   Future<bool> get isAuthenticated async =>
       (await storage.read(_accessKey)) != null;
+
+  /// The stored trusted-device token, or null. Kept across logout: it marks
+  /// this device, not the session.
+  Future<String?> get trustToken => storage.read(_trustKey);
+
+  /// Forget this device's trust, so the next sign-in asks for the second step.
+  Future<void> clearTrustToken() => storage.delete(_trustKey);
 
   /// Register a new account. Returns tokens and persists them.
   Future<AuthResponse> signup({
@@ -243,11 +256,29 @@ class NestAuthClient {
   // --- Password management ----------------------------------------------------
 
   /// Request a password-reset code (sent by email or SMS).
-  Future<Map<String, dynamic>> forgotPassword({String? email, String? phone}) =>
+  ///
+  /// In ISOLATED mode pass [tenantId], or leave it out when the backend sets
+  /// `tenant.discoverOnLogin.passwordReset`: one code then covers every account
+  /// of the email, and [verifyForgotPasswordOtp] may answer
+  /// `requiresTenantSelection` with a `resetToken` per tenant.
+  Future<Map<String, dynamic>> forgotPassword({
+    String? email,
+    String? phone,
+    String? tenantId,
+  }) =>
       _send('POST', _forgotPasswordPath, auth: false, body: {
         if (email != null) 'email': email,
         if (phone != null) 'phone': phone,
+        if (tenantId != null) 'tenantId': tenantId,
       });
+
+  /// [verifyForgotPasswordOtp]'s `tenants` when the code was proven for
+  /// accounts in several tenants (each with its own `resetToken`).
+  static List<LoginTenantOption> resetTenantsOf(Map<String, dynamic> response) =>
+      (response['tenants'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LoginTenantOption.fromJson)
+          .toList();
 
   /// Verify the reset code; returns a `resetToken`/`token` to pass to
   /// [resetPassword].
@@ -354,6 +385,7 @@ class NestAuthClient {
     if (auth.accessToken.isNotEmpty) {
       await _storeTokens(auth.accessToken, auth.refreshToken);
     }
+    await _storeTrust(auth);
     return auth;
   }
 
@@ -372,6 +404,7 @@ class NestAuthClient {
     if (auth.accessToken.isNotEmpty) {
       await _storeTokens(auth.accessToken, auth.refreshToken);
     }
+    await _storeTrust(auth);
     return auth;
   }
 
@@ -389,6 +422,11 @@ class NestAuthClient {
     if (refresh.isNotEmpty) await storage.write(_refreshKey, refresh);
   }
 
+  Future<void> _storeTrust(AuthResponse auth) async {
+    final token = auth.trustToken;
+    if (token != null && token.isNotEmpty) await storage.write(_trustKey, token);
+  }
+
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {
@@ -398,6 +436,11 @@ class NestAuthClient {
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final headers = <String, String>{'Content-Type': 'application/json'};
+    // The trusted-device token goes on every request, like the JS client: the
+    // backend checks it on sign-in (including a login without a tenant and
+    // `login/select-tenant`) against the account being signed in.
+    final trust = await storage.read(_trustKey);
+    if (trust != null && trust.isNotEmpty) headers[trustDeviceHeaderName] = trust;
     if (auth) {
       final token = await storage.read(_accessKey);
       if (token != null) headers['Authorization'] = 'Bearer $token';

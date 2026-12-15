@@ -103,11 +103,36 @@ export const discovery: Partial<IAuthModuleOptions> = {
     discoverOnLogin: { maxTenants: 10, selectionTokenTtl: '5m' }, // or `true` for these defaults
   },
 };
+
+// Optional extras (2.20.0) — each is off unless set:
+export const discoveryExtras: Partial<IAuthModuleOptions> = {
+  tenant: {
+    enabled: true,
+    mode: TenantModeEnum.ISOLATED,
+    discoverOnLogin: {
+      reportInactive: true, // proven password + switched-off account → ACCOUNT_INACTIVE / TENANT_INACTIVE / MEMBERSHIP_INACTIVE
+      resolveGuard: (request) => (request?.headers?.host?.startsWith('portal.') ? 'web' : null), // body guard differing → GUARD_MISMATCH
+      describeTenants: async (tenants) => tenants.map((t) => ({ id: t.id, metadata: { logoUrl: `/logos/${t.slug}.png` } })),
+      matchSocialByEmail: true, // first social sign-in: provider's VERIFIED email finds unlinked accounts, links on pick, never creates
+      passwordReset: true, // forgot-password / verify-forgot-password-otp without tenantId
+    },
+  },
+};
 ```
 
 `POST /auth/login` without `tenantId` then: email/phone check the password against each tenant account for that identifier (at most `maxTenants`, inside one attempt); social and `jwt` providers match every tenant where that provider account (`sub`) is already linked. One match signs in. Several return `{ requiresTenantSelection: true, tenants, selectionToken, expiresAt }` and no session; finish with `POST /auth/login/select-tenant { selectionToken, tenantId }`. No match: `401 INVALID_CREDENTIALS` (password) or `400 TENANT_ID_REQUIRED` (social account not linked yet: ask for the tenant). It never creates accounts, and `passwordless` still needs `tenantId`. Client: `login()` then `selectLoginTenant({ selectionToken, tenantId })`. `GET /auth/client-config` reports `tenants.discoverOnLogin`.
 
 Tell the user the trade-off before enabling it: a password is then checked across that email's tenants, and response time grows with the number of tenants checked.
+
+The extras, when the user asks for them:
+
+- `reportInactive` — say "suspended" instead of "wrong password", but only after the password (or the provider account) is proven. 401 `ACCOUNT_INACTIVE`, 403 `TENANT_INACTIVE` or 403 `MEMBERSHIP_INACTIVE`, with `tenants[].reason`.
+- `resolveGuard(request)` — several apps on one backend: the server picks the guard so the client can't. A body `guard` that differs → 400 `GUARD_MISMATCH`.
+- `describeTenants(tenants, { request })` — adds `metadata` (logo, town) to each tenant option. A throwing hook only drops the metadata.
+- More active tenants than `maxTenants` → a warning log plus `NestAuthEvents.TENANT_DISCOVERY_CAPPED` (`{ providerName, userIds, found, maxTenants, droppedTenantIds }`). To enforce a limit, call `LoginTenantDiscoveryService.countLoginTenants({ email, guard? })` before adding a member. It is not capped.
+- `matchSocialByEmail` — the first Google/Apple sign-in finds accounts by the provider's verified email (only accounts with no account of that provider linked), links the one picked, never creates one. Only for providers that verify email.
+- `passwordReset` — `forgot-password { email }` sends ONE code covering every account and ONE `PASSWORD_RESET_REQUESTED` (with `users`, `tenantIds`). `verify-forgot-password-otp { email, code }` answers `{ resetToken }` for one account, or `{ requiresTenantSelection, tenants: [{ id, slug, name, metadata?, resetToken }] }`.
+- Trusted devices work on these logins and on `select-tenant`, per account.
 
 ## Roles per tenant
 

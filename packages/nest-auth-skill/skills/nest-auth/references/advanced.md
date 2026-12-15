@@ -51,13 +51,14 @@ Register the listener in a module's `providers`. How the message is sent is up t
 |---|---|---|
 | `EMAIL_VERIFICATION_REQUESTED`, `PHONE_VERIFICATION_REQUESTED` | a verification code was issued | `user`, `code` |
 | `EMAIL_VERIFIED`, `PHONE_VERIFIED` | verification succeeded | `user` |
-| `PASSWORD_RESET_REQUESTED` | forgot-password | `user`, `code` |
+| `PASSWORD_RESET_REQUESTED` | forgot-password | `user`, `code`; without a tenant (`discoverOnLogin.passwordReset`) also `users`, `tenantIds` — send one message |
 | `PASSWORDLESS_CODE_REQUESTED` | passwordless send | `user`, `channel`, `code` |
 | `TWO_FACTOR_CODE_SENT` | MFA email/SMS challenge | `user`, `method`, `code` |
 | `USER_INVITED` | invitation issued | `user`, `token`, `isNewUser` |
 | `REGISTERED`, `LOGGED_IN`, `LOGIN_FAILED`, `LOGGED_OUT`, `LOGGED_OUT_ALL`, `REFRESH_TOKEN` | session lifecycle | `user`, context |
 | `PASSWORD_CHANGED`, `PASSWORD_RESET`, `TWO_FACTOR_ENABLED`, `TWO_FACTOR_DISABLED`, `TWO_FACTOR_VERIFIED`, `MFA_RECOVERY_CODE_USED` | security changes | `user` |
 | `MFA_DEVICE_REMOVED` | a TOTP device was removed | `userId`, `deviceId` |
+| `TENANT_DISCOVERY_CAPPED` | a login without a tenant found more active tenants than `discoverOnLogin.maxTenants` (the rest can only sign in by naming the tenant) | `providerName`, `userIds`, `found`, `maxTenants`, `droppedTenantIds` |
 | `SESSION_REVOKED`, `SESSION_EXPIRED` | a session ended (any revocation / idle or absolute expiry) | `sessionId`, `userId`, `reason` |
 | `AUTHZ_CHANGED`, `USER_STATE_INVALIDATED` | cached grants / user state dropped | `{ scope: 'user', userId }` or `{ scope: 'roles' }` / `userId` |
 | `REFRESH_TOKEN_REUSE_DETECTED`, `REFRESH_TOKEN_GRACE_USED`, `DISPOSABLE_EMAIL_DETECTED` | security signals | ids / email |

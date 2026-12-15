@@ -26,13 +26,13 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `GET /auth/verify-session` | — | `{ valid, userId, expiresAt }` |
 | `GET /auth/client-config` | — | public: what the backend has enabled |
 | `POST /auth/passwordless/send` | `{ identifier, channel: 'email' \| 'sms', tenantId? }` | then login with `providerName: 'passwordless'` |
-| `POST /auth/forgot-password` | `{ email? , phone? }` | |
-| `POST /auth/verify-forgot-password-otp` | `{ email? , phone?, code }` | returns `resetToken` |
+| `POST /auth/forgot-password` | `{ email? , phone?, tenantId? }` | ISOLATED needs `tenantId` unless `tenant.discoverOnLogin.passwordReset` |
+| `POST /auth/verify-forgot-password-otp` | `{ email? , phone?, code, tenantId? }` | returns `resetToken`; without a tenant may return `{ requiresTenantSelection, tenants: [{ id, slug, name, metadata?, resetToken }] }` |
 | `POST /auth/reset-password` | `{ token, newPassword }` | |
 | `POST /auth/change-password` | `{ currentPassword, newPassword }` | keeps this session, signs out the user's other sessions |
 | `POST /auth/send-email-verification`, `POST /auth/verify-email` | `{ code }` on verify | phone: `send-phone-verification`, `verify-phone` |
 | `POST /auth/mfa/challenge` | `{ method }` | send an email/SMS code |
-| `POST /auth/mfa/verify` | `{ otp, method?, trustDevice? }` | completes an MFA login |
+| `POST /auth/mfa/verify` | `{ otp, method?, trustDevice? }` | completes an MFA login; with `trustDevice` returns `trustToken` (header mode) — send it back as the `nest_auth_device_trust` header |
 | `POST /auth/mfa/verify-recovery-code` | `{ code }` | |
 | `GET /auth/mfa/status`, `POST /auth/mfa/setup-totp`, `POST /auth/mfa/verify-totp-setup`, `POST /auth/mfa/toggle`, `GET/DELETE /auth/mfa/devices`, `POST /auth/mfa/generate-recovery-code` | | enrolment and management; toggling MFA or deleting a device signs out the user's other sessions |
 | `POST /auth/switch-tenant` | `{ tenantId }` | SHARED tenancy |

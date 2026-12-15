@@ -4,6 +4,7 @@
  */
 
 import { NestAuthMFAMethodEnum } from './auth';
+import type { ILoginTenantOption } from './auth';
 
 export interface IEmailAuthConfig {
     enabled: boolean;
@@ -112,6 +113,47 @@ export interface INestAuthTenantDiscoveryOptions {
     maxTenants?: number;
     /** How long a `selectionToken` stays valid (`'5m'`, or milliseconds). Default: `'5m'`. */
     selectionTokenTtl?: string | number;
+    /**
+     * When the sign-in is proven (right password, or a verified provider
+     * account) but every matching account is switched off, answer why instead
+     * of `INVALID_CREDENTIALS`: `ACCOUNT_INACTIVE` (the account),
+     * `TENANT_INACTIVE` (the tenant) or `MEMBERSHIP_INACTIVE` (the membership).
+     * Nothing changes while the sign-in is not proven. Default: `false`.
+     */
+    reportInactive?: boolean;
+    /**
+     * Resolve the role guard on the server for a discovery login whose body has
+     * no `guard` (from the origin, a header, the route...). A body `guard` that
+     * differs from the resolved one is refused with `GUARD_MISMATCH`. Return
+     * `null`/`undefined` to fall back to the body.
+     */
+    resolveGuard?: (request: any) => string | null | undefined | Promise<string | null | undefined>;
+    /**
+     * Add app fields (logo, town, ...) to each tenant offered for selection.
+     * Return `{ id, metadata }` per tenant; `metadata` is sent as
+     * `tenants[].metadata`. Tenants not in the input are ignored, and a throwing
+     * hook sends the options without metadata.
+     */
+    describeTenants?: (
+        tenants: ILoginTenantOption[],
+        context: { request?: any },
+    ) =>
+        | Array<{ id: string; metadata?: Record<string, unknown> }>
+        | Promise<Array<{ id: string; metadata?: Record<string, unknown> }>>;
+    /**
+     * Social / external providers: also match accounts whose email equals the
+     * provider's **verified** email, in tenants where that provider account is
+     * not linked yet. The provider is linked to the account on sign-in; no
+     * account is ever created. Default: `false` (only linked provider accounts
+     * match).
+     */
+    matchSocialByEmail?: boolean;
+    /**
+     * Forgot password without a tenant: `forgot-password { email }` sends ONE
+     * code for every account of that email, and `verify-forgot-password-otp`
+     * answers a reset token per tenant once the code is proven. Default: `false`.
+     */
+    passwordReset?: boolean;
 }
 
 export enum TenantModeEnum {

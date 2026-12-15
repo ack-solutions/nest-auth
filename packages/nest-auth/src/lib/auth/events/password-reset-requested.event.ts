@@ -10,6 +10,14 @@ export interface PasswordResetRequestedEventPayload {
     otp: NestAuthOTP;
     code: string;
     provider: BaseAuthProvider;
+    /**
+     * Forgot password without a tenant (`tenant.discoverOnLogin.passwordReset`):
+     * every account the one `code` was issued for. `user` is the first of them;
+     * send ONE message to `user.email` / `user.phone`.
+     */
+    users?: NestAuthUser[];
+    /** The tenants of `users`, same order. */
+    tenantIds?: string[];
 }
 
 export class PasswordResetRequestedEvent {

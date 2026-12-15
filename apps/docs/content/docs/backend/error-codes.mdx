@@ -24,7 +24,7 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 | `EMAIL_ALREADY_EXISTS` | 409 | Signup with an email that's already registered |
 | `PHONE_ALREADY_EXISTS` | 409 | Signup with a phone that's already registered |
 | `INVALID_CREDENTIALS` | 401 | Wrong email/password |
-| `ACCOUNT_INACTIVE` | 403 | `isActive: false` (admin-disabled or self-deactivated) |
+| `ACCOUNT_INACTIVE` | 403 | `isActive: false` (admin-disabled or self-deactivated). A login answers it with 401, as does `tenant.discoverOnLogin.reportInactive` after a proven password |
 | `MUST_CHANGE_PASSWORD` | 403 | `mustChangePassword.enforce` is on and the user must set a new password — route to change-password. See the [force-password-change recipe](/docs/recipes/force-password-change) |
 | `ACCOUNT_SUSPENDED` | 403 | Suspended via metadata flag (compliance / fraud) |
 | `EMAIL_NOT_VERIFIED` | 403 | Login policy requires email verification |
@@ -64,6 +64,7 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 | `INSUFFICIENT_ROLES` | 403 | `@NestAuthRoles` constraint not satisfied |
 | `INSUFFICIENT_PERMISSIONS` | 403 | `@NestAuthPermissions` constraint not satisfied |
 | `IP_BLOCKED` | 403 | `guards.beforeAuth` rejected with this reason |
+| `GUARD_MISMATCH` | 400 | *(2.20.0)* A login or forgot-password request without a tenant named a `guard` that differs from `tenant.discoverOnLogin.resolveGuard`'s answer |
 
 ## API keys
 
@@ -95,6 +96,8 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 |---|---|---|
 | `TENANT_NOT_FOUND` | 404 | Tenant id/slug doesn't exist |
 | `TENANT_ID_REQUIRED` | 400 | ISOLATED login without `tenantId` — or, with `tenant.discoverOnLogin`, a social login whose provider account isn't linked in any tenant yet (ask for the tenant) |
+| `TENANT_INACTIVE` | 403 | *(2.20.0)* `tenant.discoverOnLogin.reportInactive`: the password was right, but the only matching account is in a switched-off tenant. The body lists `tenants` with `reason` |
+| `MEMBERSHIP_INACTIVE` | 403 | *(2.20.0)* Same, but the member's access to the tenant is switched off |
 | `TENANT_SELECTION_INVALID` | 401 / 400 | `POST /auth/login/select-tenant`: the token is unknown, expired or already used, or the tenant wasn't one it offered (401); `discoverOnLogin` is off (400). Sign in again |
 | `TENANT_ALREADY_EXISTS` | 409 | Slug collision on create |
 | `TENANT_INVALID` | 400 | Slug failed validation |

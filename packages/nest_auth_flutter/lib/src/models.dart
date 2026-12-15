@@ -37,13 +37,31 @@ class LoginTenantOption {
   final String? slug;
   final String? name;
 
-  const LoginTenantOption({required this.id, this.slug, this.name});
+  /// App fields the backend adds with `tenant.discoverOnLogin.describeTenants`
+  /// (logo, town, ...). Empty when none.
+  final Map<String, dynamic> metadata;
+
+  /// Forgot password without a tenant: the reset token for this tenant's
+  /// account (pass it to `NestAuthClient.resetPassword`). Null on a login.
+  final String? resetToken;
+
+  const LoginTenantOption({
+    required this.id,
+    this.slug,
+    this.name,
+    this.metadata = const {},
+    this.resetToken,
+  });
 
   factory LoginTenantOption.fromJson(Map<String, dynamic> json) =>
       LoginTenantOption(
         id: json['id']?.toString() ?? '',
         slug: json['slug'] as String?,
         name: json['name'] as String?,
+        metadata: json['metadata'] is Map<String, dynamic>
+            ? json['metadata'] as Map<String, dynamic>
+            : const {},
+        resetToken: json['resetToken'] as String?,
       );
 }
 
@@ -67,6 +85,10 @@ class AuthResponse {
   /// With [requiresTenantSelection]: when [selectionToken] expires.
   final DateTime? selectionExpiresAt;
 
+  /// Trusted-device token, returned when MFA was completed with
+  /// `trustDevice: true`. The client stores it and sends it on later sign-ins.
+  final String? trustToken;
+
   final Map<String, dynamic> raw;
 
   const AuthResponse({
@@ -77,6 +99,7 @@ class AuthResponse {
     this.tenants = const [],
     this.selectionToken,
     this.selectionExpiresAt,
+    this.trustToken,
     required this.raw,
   });
 
@@ -94,6 +117,7 @@ class AuthResponse {
         selectionExpiresAt: json['expiresAt'] is String
             ? DateTime.tryParse(json['expiresAt'] as String)
             : null,
+        trustToken: json['trustToken'] as String?,
         raw: json,
       );
 }

@@ -55,7 +55,7 @@ Ways to know the tenant before login — pick what suits the product: a subdomai
 
 ## ISOLATED without a tenant step (`tenant.discoverOnLogin`)
 
-Only when the backend turned it on (`useClientConfig()` → `tenants.discoverOnLogin`). Log in with email + password (or `socialLogin`) and no `tenantId`; if several tenants match, show a picker:
+Only when the backend turned it on (`useClientConfig()` → `tenants.discoverOnLogin`). Log in with email + password (or `socialLogin`) and no `tenantId`; if several tenants match, show a picker. Each option may carry `metadata` (logo, town) when the backend sets `describeTenants`:
 
 ```tsx
 import { useState } from 'react';

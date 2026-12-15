@@ -72,6 +72,7 @@ import { PermissionModule } from '../permission';
     exports: [
         AuthService,
         PasswordService,
+        LoginTenantDiscoveryService,
         VerificationService,
         OtpFlowService,
         LogoutService,

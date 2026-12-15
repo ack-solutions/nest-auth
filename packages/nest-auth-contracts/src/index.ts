@@ -66,6 +66,7 @@ export type {
     IChangePasswordRequest,
     IVerifyForgotPasswordOtpRequest,
     IVerifyOtpResponse,
+    IPasswordResetTenantOption,
 } from './password';
 
 // Verification — all types

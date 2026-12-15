@@ -182,6 +182,10 @@ export const TENANT_ERROR_CODES = {
     TENANT_NOT_FOUND: 'TENANT_NOT_FOUND',
     /** The tenant-selection token is unknown, expired, already used, or the tenant isn't one it offered. */
     TENANT_SELECTION_INVALID: 'TENANT_SELECTION_INVALID',
+    /** Discovery login (`reportInactive`): the sign-in was proven but the tenant is switched off. */
+    TENANT_INACTIVE: 'TENANT_INACTIVE',
+    /** Discovery login (`reportInactive`): the sign-in was proven but the membership is switched off. */
+    MEMBERSHIP_INACTIVE: 'MEMBERSHIP_INACTIVE',
     TENANT_ALREADY_EXISTS: 'TENANT_ALREADY_EXISTS',
     INVALID_TENANT: 'INVALID_TENANT',
     /** A `tenantId` was supplied, but `tenant.enabled = false` on the server. */
@@ -291,6 +295,11 @@ export const NestAuthEvents = {
     TWO_FACTOR_DISABLED: 'nest_auth.two_factor_disabled',
     /** A TOTP device was removed by its owner. Payload: { userId, deviceId }. */
     MFA_DEVICE_REMOVED: 'nest_auth.mfa_device_removed',
+    /**
+     * `tenant.discoverOnLogin.maxTenants` left accounts out of a discovery sign-in.
+     * Payload: { providerName, userIds, found, maxTenants, droppedTenantIds }.
+     */
+    TENANT_DISCOVERY_CAPPED: 'nest_auth.tenant_discovery.capped',
     /** A recovery (backup) code was redeemed to complete a sign-in. Payload: { user, session, tokens }. */
     MFA_RECOVERY_CODE_USED: 'nest_auth.mfa_recovery_code_used',
 

@@ -4724,6 +4724,15 @@
           "name": {
             "type": "string",
             "example": "Acme Inc"
+          },
+          "metadata": {
+            "type": "object",
+            "description": "App fields added by `tenant.discoverOnLogin.describeTenants` (logo, town, ...)",
+            "additionalProperties": true,
+            "example": {
+              "logoUrl": "https://cdn.example.com/acme.png",
+              "city": "Pune"
+            }
           }
         },
         "required": [
@@ -5433,6 +5442,36 @@
           "code"
         ]
       },
+      "PasswordResetTenantOptionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Tenant id"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Tenant slug"
+          },
+          "name": {
+            "type": "string",
+            "description": "Tenant display name"
+          },
+          "metadata": {
+            "type": "object",
+            "description": "App fields added by `tenant.discoverOnLogin.describeTenants` (logo, town, ...)",
+            "additionalProperties": true
+          },
+          "resetToken": {
+            "type": "string",
+            "description": "Reset token for this tenant's account — send it to `POST /auth/reset-password`"
+          }
+        },
+        "required": [
+          "id",
+          "resetToken"
+        ]
+      },
       "VerifyOtpResponseDto": {
         "type": "object",
         "properties": {
@@ -5443,6 +5482,16 @@
           "resetToken": {
             "type": "string",
             "description": "Password reset token - use this to reset password"
+          },
+          "requiresTenantSelection": {
+            "type": "boolean",
+            "description": "Forgot password without a tenant (`tenant.discoverOnLogin.passwordReset`): the code was proven for accounts in several tenants. Pick from `tenants` and reset with that entry's `resetToken`."
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasswordResetTenantOptionDto"
+            }
           }
         },
         "required": [

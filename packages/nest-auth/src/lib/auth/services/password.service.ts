@@ -29,6 +29,8 @@ import { BaseAuthProvider } from '../../core/providers/base-auth.provider';
 import { OtpFlowService } from './otp-flow.service';
 import type { MessageResponseDto } from '../../core/dto/message.response.dto';
 import { hmacSha256Hex, timingSafeEqualHex } from '../../utils/has-token';
+import { LoginTenantDiscoveryService, type TenantDiscoveryMatch } from './login-tenant-discovery.service';
+import type { NestAuthUser as NestAuthUserEntity } from '../../user/entities/user.entity';
 
 @Injectable()
 export class PasswordService {
@@ -52,7 +54,152 @@ export class PasswordService {
         private readonly authConfigService: AuthConfigService,
 
         private readonly otpFlow: OtpFlowService,
+
+        private readonly tenantDiscovery: LoginTenantDiscoveryService,
     ) { }
+
+    /** Forgot password without a tenant (`tenant.discoverOnLogin.passwordReset`) applies to this request. */
+    private resetWithoutTenant(tenantId?: string | null): boolean {
+        return !tenantId && this.tenantDiscovery.options()?.passwordReset === true;
+    }
+
+    private resetProvider(email?: string, phone?: string): BaseAuthProvider {
+        let provider: BaseAuthProvider | null = null;
+        if (phone) provider = this.authProviderRegistry.getProvider(PHONE_AUTH_PROVIDER);
+        else if (email) provider = this.authProviderRegistry.getProvider(EMAIL_AUTH_PROVIDER);
+        else {
+            throw new BadRequestException({
+                message: 'Either email or phone must be provided',
+                code: ERROR_CODES.EMAIL_OR_PHONE_REQUIRED,
+            });
+        }
+        if (!provider || !provider.enabled) {
+            throw new BadRequestException({
+                message: 'Phone or email authentication is not enabled',
+                code: ERROR_CODES.PROVIDER_NOT_FOUND,
+            });
+        }
+        return provider;
+    }
+
+    /** Distinct accounts of the matches, in match order. */
+    private distinctUsers(matches: TenantDiscoveryMatch[]): NestAuthUserEntity[] {
+        const seen = new Set<string>();
+        return matches.map((m) => m.user).filter((u) => (seen.has(u.id) ? false : (seen.add(u.id), true)));
+    }
+
+    /**
+     * `forgot-password` with no tenant: ONE code, valid for every account of the
+     * email / phone, and ONE `PASSWORD_RESET_REQUESTED` event (so one message).
+     * Answers the same whether or not any account exists.
+     */
+    private async forgotPasswordWithoutTenant(input: NestAuthForgotPasswordRequestDto) {
+        const generic = { message: 'If the account exists, a password reset code has been sent' };
+        const { email, phone } = input;
+        const provider = this.resetProvider(email, phone);
+        const guard = await this.tenantDiscovery.resolveGuard(undefined);
+        const matches = await this.tenantDiscovery.discoverForPasswordReset(provider, (email || phone)!, guard);
+        const users = this.distinctUsers(matches);
+        if (!users.length) return generic;
+
+        const options = AuthConfigService.getOptions();
+        let plainCode: string | undefined;
+        let firstOtp: any;
+        for (const user of users) {
+            const created = await this.otpFlow.createOtp({
+                userId: user.id,
+                type: NestAuthOTPTypeEnum.PASSWORD_RESET,
+                otpOptions: options.otp,
+                replaceExisting: true,
+                plainCode,
+            });
+            plainCode ??= created.plainCode;
+            firstOtp ??= created.entity;
+        }
+
+        await this.eventEmitter.emitAsync(
+            NestAuthEvents.PASSWORD_RESET_REQUESTED,
+            new PasswordResetRequestedEvent({
+                user: users[0],
+                tenantId: undefined,
+                input,
+                otp: firstOtp,
+                code: plainCode!,
+                provider,
+                users,
+                tenantIds: matches.map((m) => m.tenant.id),
+            }),
+        );
+        return generic;
+    }
+
+    /**
+     * `verify-forgot-password-otp` with no tenant: prove the code for every
+     * account of the email / phone. One tenant answers a reset token as usual;
+     * several answer `requiresTenantSelection` with a reset token per tenant —
+     * shown only to someone who could read the code.
+     */
+    private async verifyForgotPasswordOtpWithoutTenant(
+        input: NestAuthVerifyForgotPasswordOtpRequestDto,
+    ): Promise<VerifyOtpResponseDto> {
+        const { email, phone, code } = input;
+        const provider = this.resetProvider(email, phone);
+        const guard = await this.tenantDiscovery.resolveGuard(undefined);
+        const matches = await this.tenantDiscovery.discoverForPasswordReset(provider, (email || phone)!, guard);
+        const users = this.distinctUsers(matches);
+
+        const proven = new Set<string>();
+        let firstError: unknown;
+        for (const user of users) {
+            try {
+                await this.otpFlow.validateAndConsume({ userId: user.id, type: NestAuthOTPTypeEnum.PASSWORD_RESET, code });
+                proven.add(user.id);
+            } catch (error) {
+                firstError ??= error;
+            }
+        }
+        if (!proven.size) {
+            if (firstError) throw firstError;
+            throw new BadRequestException({
+                message: 'Invalid reset request',
+                code: ERROR_CODES.PASSWORD_RESET_INVALID_REQUEST,
+            });
+        }
+
+        const provenMatches = matches.filter((m) => proven.has(m.user.id));
+        const tokens = new Map<string, string>();
+        for (const m of provenMatches) {
+            if (!tokens.has(m.tenant.id)) tokens.set(m.tenant.id, await this.issueResetToken(m.user.id, m.tenant.id));
+        }
+
+        if (provenMatches.length === 1) {
+            return { message: 'OTP verified successfully', resetToken: tokens.get(provenMatches[0].tenant.id) };
+        }
+        const options = await this.tenantDiscovery.describe(provenMatches.map((m) => m.tenant));
+        return {
+            message: 'Choose the account to reset',
+            requiresTenantSelection: true,
+            tenants: options.map((o) => ({ ...o, resetToken: tokens.get(o.id)! })),
+        };
+    }
+
+    /** A reset token for one account, bound to its current password hash (single use). */
+    private async issueResetToken(userId: string, tenantId: string | null): Promise<string> {
+        const user = await this.userRepository.findOne({ where: { id: userId }, select: { id: true, passwordHash: true } });
+        if (!user) {
+            throw new BadRequestException({
+                message: 'User not found',
+                code: ERROR_CODES.USER_NOT_FOUND,
+            });
+        }
+        const passwordHashPrefix = user.passwordHash ? this.resetSignature(user.passwordHash) : '';
+        return this.jwtService.generatePasswordResetToken({
+            userId: user.id,
+            passwordHashPrefix,
+            tenantId,
+            type: 'password-reset',
+        });
+    }
 
     get mfaConfig() {
         return AuthConfigService.getOptions().mfa || {};
@@ -164,6 +311,12 @@ export class PasswordService {
         this.debugLogger.logFunctionEntry('forgotPassword', 'PasswordService', { email: input.email, phone: input.phone });
 
         try {
+            if (this.resetWithoutTenant(input?.tenantId)) {
+                const result = await this.forgotPasswordWithoutTenant(input);
+                this.debugLogger.logFunctionExit('forgotPassword', 'PasswordService');
+                return result;
+            }
+
             const { email, phone } = input;
             let { tenantId = null } = input;
 
@@ -241,6 +394,12 @@ export class PasswordService {
     async verifyForgotPasswordOtp(input: NestAuthVerifyForgotPasswordOtpRequestDto): Promise<VerifyOtpResponseDto> {
         this.debugLogger.logFunctionEntry('verifyForgotPasswordOtp', 'PasswordService');
         try {
+            if (this.resetWithoutTenant(input?.tenantId)) {
+                const result = await this.verifyForgotPasswordOtpWithoutTenant(input);
+                this.debugLogger.logFunctionExit('verifyForgotPasswordOtp', 'PasswordService');
+                return result;
+            }
+
             const { email, phone, code, tenantId } = input;
             // Resolve to the concrete tenant so the lookup is correct in ISOLATED
             // mode (same email = distinct account per tenant) and so the reset
@@ -288,21 +447,8 @@ export class PasswordService {
                 code,
             });
 
-            const user = await this.userRepository.findOne({ where: { id: userId }, select: { id: true, passwordHash: true } });
-            if (!user) {
-                throw new BadRequestException({
-                    message: 'User not found',
-                    code: ERROR_CODES.USER_NOT_FOUND,
-                });
-            }
-            // Sign over the FULL password hash (select:false → fetched explicitly).
-            const passwordHashPrefix = user.passwordHash ? this.resetSignature(user.passwordHash) : '';
-            const resetToken = await this.jwtService.generatePasswordResetToken({
-                userId: user.id,
-                passwordHashPrefix,
-                tenantId: resolvedTenantId,
-                type: 'password-reset'
-            });
+            // Signed over the FULL password hash, so the token is single use.
+            const resetToken = await this.issueResetToken(userId, resolvedTenantId);
 
             this.debugLogger.logFunctionExit('verifyForgotPasswordOtp', 'PasswordService');
             return {

@@ -176,6 +176,14 @@ export class LoginTenantOptionDto implements ILoginTenantOption {
 
     @ApiPropertyOptional({ example: 'Acme Inc' })
     name?: string;
+
+    @ApiPropertyOptional({
+        description: 'App fields added by `tenant.discoverOnLogin.describeTenants` (logo, town, ...)',
+        type: Object,
+        additionalProperties: true,
+        example: { logoUrl: 'https://cdn.example.com/acme.png', city: 'Pune' },
+    })
+    metadata?: Record<string, unknown>;
 }
 
 /** `POST /auth/login` response when the member must pick a tenant (`tenant.discoverOnLogin`). */

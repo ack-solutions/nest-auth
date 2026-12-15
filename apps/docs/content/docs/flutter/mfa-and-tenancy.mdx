@@ -54,6 +54,8 @@ Future<AuthResponse> verifyMfa({
 await auth.verifyMfa(otp: enteredCode, method: 'email', trustDevice: true);
 ```
 
+*Since 2.20.0* the client keeps the returned trust token in its `TokenStorage` and sends it on every request in the `nest_auth_device_trust` header, so the next login on this device skips the MFA step. Before 2.20.0 it was dropped, and "remember this device" never took effect in Flutter. `verifyRecoveryCode(trustDevice: true)` does the same. The token outlives `logout()`, because it marks the device, not the session. Call `clearTrustToken()` to forget it. If the backend renames it with `mfa.trustDeviceStorageName`, pass the same name as `NestAuthClient(trustDeviceHeaderName: …)`.
+
 ### `getMfaStatus`
 
 Read the current user's MFA configuration — for example to drive a security-settings screen:
@@ -93,6 +95,8 @@ if (res.requiresTenantSelection) {
 }
 if (res.isRequiresMfa) { /* MFA step above */ }
 ```
+
+Each `LoginTenantOption` has `metadata` (a `Map`, empty unless the backend sets `describeTenants`) for a logo or town in the picker. A trusted device (above) also works for these logins.
 
 `NestAuthController.login` / `loginWithEmail` now return the `AuthResponse` and only load the user once the login is complete (not while MFA or a tenant choice is pending). `socialLogin`, `signInWithGoogleIdToken` and `signInWithAppleCredential` take an optional `tenantId`. See [signing in without naming the tenant](/docs/recipes/tenant-login-isolated#sign-in-without-naming-the-tenant).
 
