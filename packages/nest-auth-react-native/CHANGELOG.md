@@ -1,5 +1,20 @@
 # @ackplus/nest-auth-react-native
 
+## 2.19.0
+
+### Minor Changes
+
+- 34512de: The client packages load in plain Node.js (#16): relative imports in `dist` end in `.js`, and `@ackplus/nest-auth-client` ships a CommonJS build for `require()`. React keeps its per-file `"use client"` directives.
+
+### Patch Changes
+
+- Updated dependencies [34512de]
+- Updated dependencies [34512de]
+- Updated dependencies [34512de]
+  - @ackplus/nest-auth-contracts@2.19.0
+  - @ackplus/nest-auth-client@2.19.0
+  - @ackplus/nest-auth-react@2.19.0
+
 ## 2.18.0
 
 ### Patch Changes

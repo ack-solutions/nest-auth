@@ -1,5 +1,12 @@
 # @ackplus/nest-auth-contracts
 
+## 2.19.0
+
+### Minor Changes
+
+- 34512de: ISOLATED mode: sign in without naming the tenant (`tenant.discoverOnLogin`, opt-in), for email/phone + password and for social providers by provider account id. `POST /auth/login/select-tenant`, client/React/Flutter `selectLoginTenant`. Fixes: an unknown email no longer answers faster than a wrong password (timing enumeration); a social login to one tenant no longer resolves another tenant's account for the same provider account.
+- 34512de: Live sessions across instances (#13). Role, permission and membership changes reach every signed-in session on its next request on every instance (shared version markers instead of a per-process map); a session whose tenant membership is removed is revoked (`SESSION_REVOKED`). API-key requests make no database query when warm and write `lastUsedAt` at most every 5 minutes (`accessKeys.cache`, `accessKeys.lastUsedUpdateInterval`). Revocations answer `SESSION_REVOKED` everywhere; an expired access token answers `TOKEN_EXPIRED`; new `session.absoluteLifetime`; password change keeps the current session (`password.revokeSessionsOnChange`); MFA changes sign out other sessions (`mfa.revokeOtherSessionsOnChange`); admin-console set-password revokes sessions; `maxSessionsPerUser` holds under concurrent sign-ins; Redis `delete()` recursion on an expired session fixed. New events `AUTHZ_CHANGED`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `MFA_DEVICE_REMOVED`; `NestAuthCacheService.invalidateAuthz()` / `invalidateAllAuthz()`.
+
 ## 2.18.0
 
 ## 2.16.0

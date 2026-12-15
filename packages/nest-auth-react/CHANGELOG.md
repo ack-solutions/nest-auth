@@ -1,5 +1,18 @@
 # @ackplus/nest-auth-react
 
+## 2.19.0
+
+### Minor Changes
+
+- 34512de: ISOLATED mode: sign in without naming the tenant (`tenant.discoverOnLogin`, opt-in), for email/phone + password and for social providers by provider account id. `POST /auth/login/select-tenant`, client/React/Flutter `selectLoginTenant`. Fixes: an unknown email no longer answers faster than a wrong password (timing enumeration); a social login to one tenant no longer resolves another tenant's account for the same provider account.
+- 34512de: The client packages load in plain Node.js (#16): relative imports in `dist` end in `.js`, and `@ackplus/nest-auth-client` ships a CommonJS build for `require()`. React keeps its per-file `"use client"` directives.
+
+### Patch Changes
+
+- Updated dependencies [34512de]
+- Updated dependencies [34512de]
+  - @ackplus/nest-auth-client@2.19.0
+
 ## 2.18.0
 
 ### Patch Changes
