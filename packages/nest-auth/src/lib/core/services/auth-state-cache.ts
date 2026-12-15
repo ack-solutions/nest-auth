@@ -12,6 +12,11 @@ export interface AuthStateCache {
     get<T>(key: string): Promise<T | null>;
     set<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
     del(key: string): Promise<void>;
+    /**
+     * Read several keys in ONE round trip. Optional: a custom cache without it
+     * falls back to parallel `get`s.
+     */
+    mget?<T = unknown>(keys: string[]): Promise<(T | null)[]>;
 }
 
 /**
@@ -65,6 +70,24 @@ export class RedisAuthStateCache implements AuthStateCache {
             /* see above */
         }
     }
+
+    async mget<T = unknown>(keys: string[]): Promise<(T | null)[]> {
+        if (!keys.length) return [];
+        try {
+            const raws: (string | null)[] = await this.redis.mget(...keys.map((key) => this.k(key)));
+            return raws.map((raw) => {
+                if (!raw) return null;
+                try {
+                    return JSON.parse(raw) as T;
+                } catch {
+                    return null;
+                }
+            });
+        } catch {
+            // Same rule as get(): an unreadable cache is a miss.
+            return keys.map(() => null);
+        }
+    }
 }
 
 /**
@@ -104,5 +127,9 @@ export class InProcessAuthStateCache implements AuthStateCache {
 
     async del(key: string): Promise<void> {
         this.entries.delete(key);
+    }
+
+    async mget<T = unknown>(keys: string[]): Promise<(T | null)[]> {
+        return Promise.all(keys.map((key) => this.get<T>(key)));
     }
 }

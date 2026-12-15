@@ -57,6 +57,9 @@ Register the listener in a module's `providers`. How the message is sent is up t
 | `USER_INVITED` | invitation issued | `user`, `token`, `isNewUser` |
 | `REGISTERED`, `LOGGED_IN`, `LOGIN_FAILED`, `LOGGED_OUT`, `LOGGED_OUT_ALL`, `REFRESH_TOKEN` | session lifecycle | `user`, context |
 | `PASSWORD_CHANGED`, `PASSWORD_RESET`, `TWO_FACTOR_ENABLED`, `TWO_FACTOR_DISABLED`, `TWO_FACTOR_VERIFIED`, `MFA_RECOVERY_CODE_USED` | security changes | `user` |
+| `MFA_DEVICE_REMOVED` | a TOTP device was removed | `userId`, `deviceId` |
+| `SESSION_REVOKED`, `SESSION_EXPIRED` | a session ended (any revocation / idle or absolute expiry) | `sessionId`, `userId`, `reason` |
+| `AUTHZ_CHANGED`, `USER_STATE_INVALIDATED` | cached grants / user state dropped | `{ scope: 'user', userId }` or `{ scope: 'roles' }` / `userId` |
 | `REFRESH_TOKEN_REUSE_DETECTED`, `REFRESH_TOKEN_GRACE_USED`, `DISPOSABLE_EMAIL_DETECTED` | security signals | ids / email |
 | `USER_CREATED/UPDATED/DELETED`, `TENANT_*`, `ROLE_*`, `PERMISSION_*`, `ACCESS_KEY_*` | data changes | the entity |
 

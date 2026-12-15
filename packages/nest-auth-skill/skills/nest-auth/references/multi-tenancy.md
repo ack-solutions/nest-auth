@@ -86,7 +86,28 @@ export async function isolatedLogin(auth: AuthClient, baseUrl: string, slug: str
 
 In ISOLATED mode also pass `tenantId` to `signup`, `passwordlessSend`, `passwordlessLogin` and `verifyForgotPasswordOtp`.
 
-Ways to find the tenant before login (ISOLATED): a subdomain per tenant, a slug field on the login form, a path segment, or an email-first step where your own endpoint calls `UserService.getTenantsByEmail(email)` and lets the user pick.
+Ways to find the tenant before login (ISOLATED): a subdomain per tenant, a slug field on the login form, a path segment, an email-first step where your own endpoint calls `UserService.getTenantsByEmail(email)` and lets the user pick, or `tenant.discoverOnLogin` (below).
+
+## ISOLATED: sign in without naming the tenant (opt-in)
+
+Off by default. Turn it on only when the user asks for "email + password only" (or social only) sign-in in ISOLATED mode:
+
+```ts
+import { TenantModeEnum } from '@ackplus/nest-auth';
+import type { IAuthModuleOptions } from '@ackplus/nest-auth';
+
+export const discovery: Partial<IAuthModuleOptions> = {
+  tenant: {
+    enabled: true,
+    mode: TenantModeEnum.ISOLATED,
+    discoverOnLogin: { maxTenants: 10, selectionTokenTtl: '5m' }, // or `true` for these defaults
+  },
+};
+```
+
+`POST /auth/login` without `tenantId` then: email/phone check the password against each tenant account for that identifier (at most `maxTenants`, inside one attempt); social and `jwt` providers match every tenant where that provider account (`sub`) is already linked. One match signs in. Several return `{ requiresTenantSelection: true, tenants, selectionToken, expiresAt }` and no session; finish with `POST /auth/login/select-tenant { selectionToken, tenantId }`. No match: `401 INVALID_CREDENTIALS` (password) or `400 TENANT_ID_REQUIRED` (social account not linked yet: ask for the tenant). It never creates accounts, and `passwordless` still needs `tenantId`. Client: `login()` then `selectLoginTenant({ selectionToken, tenantId })`. `GET /auth/client-config` reports `tenants.discoverOnLogin`.
+
+Tell the user the trade-off before enabling it: a password is then checked across that email's tenants, and response time grows with the number of tenants checked.
 
 ## Roles per tenant
 

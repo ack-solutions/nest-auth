@@ -60,7 +60,7 @@ export { attachToAxios, attachToFetch } from './client/http-attach';
 export type { AxiosLikeInstance, AttachOptions, AuthHeaderProvider } from './client/http-attach';
 
 // Multi-account (account switcher)
-export { AccountManager, AccountMfaRequiredError } from './account/account-manager';
+export { AccountManager, AccountMfaRequiredError, AccountTenantSelectionRequiredError } from './account/account-manager';
 export type { AccountSnapshot, AccountMeta, AddAccountOptions, AccountManagerConfig, IAccountSwitcher } from './account/account-manager';
 export { CookieAccountManager, ACTIVE_ACCOUNT_COOKIE_NAME } from './account/cookie-account-manager';
 

@@ -18,11 +18,16 @@ import { CsrfService } from '../../core/services/csrf.service';
 import { CookieHelper } from '../../utils/cookie.helper';
 import { uniq } from 'lodash';
 import { DebugLoggerService } from '../../core/services/debug-logger.service';
-import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
-import { resolveSessionAuthz, type ResolvedSessionAuthz } from '../../role/utils/session-authz.util';
+import { NestAuthCacheService, type GuardPrefetch } from '../../core/services/nest-auth-cache.service';
+import { resolveSessionAuthz } from '../../role/utils/session-authz.util';
+
+/**
+ * Set on a response when the session's live roles differ from the roles in the
+ * access token that made the request. Refresh to get a token that matches.
+ */
+export const ROLES_CHANGED_HEADER = 'x-nest-auth-roles-changed';
 import { mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
 import { NestAuthUserAccessStatusEnum } from '@ackplus/nest-auth-contracts';
-import ms from 'ms';
 import { RequestContext } from '../../request-context/request-context';
 import { getRolePermissionNames } from '../../role/utils/role-mapper.util';
 
@@ -338,10 +343,19 @@ export class NestAuthAuthGuard implements CanActivate {
 
             request.session = session;
 
+            // One cache round trip for everything below: the user state and,
+            // when live session roles are on, the authz markers and this
+            // session's cached grants.
+            const liveRoles = this.liveRolesApply(session);
+            const prefetched = await this.nestAuthCache.prefetchGuardState(session.userId, session.id, liveRoles);
+
             // Bring the session's authorization copy up to date BEFORE any
             // permission check (and before guards.afterAuth, so an app hook
             // still has the last word). See refreshSessionAuthz().
-            await this.refreshSessionAuthz(session);
+            if (liveRoles) {
+                await this.refreshSessionAuthz(session, prefetched);
+                this.flagChangedRoles(context, payload, session);
+            }
 
             // The three user facts this guard enforces. Served from the
             // auth-state cache when it is enabled, which is what makes a warm
@@ -351,7 +365,7 @@ export class NestAuthAuthGuard implements CanActivate {
             // effect on the very next request.
             //
             // `null` means the account does not exist, which is never cached.
-            const userState = await this.nestAuthCache.getUserState(session.userId);
+            const userState = await this.nestAuthCache.getUserState(session.userId, prefetched);
 
             // Surface the force-change-password flag to the request so
             // checkMustChangePassword() can enforce it (JWT auth only — API keys
@@ -393,6 +407,16 @@ export class NestAuthAuthGuard implements CanActivate {
 
             if (error instanceof UnauthorizedException || (error as any).status) throw error;
 
+            // An expired access token is the normal "refresh now" signal, not
+            // a bad credential: give it its own code so a client can tell it
+            // from a forged or malformed token.
+            if ((error as any)?.name === 'TokenExpiredError') {
+                throw new UnauthorizedException({
+                    message: 'Access token expired',
+                    code: ERROR_CODES.TOKEN_EXPIRED,
+                });
+            }
+
             throw new UnauthorizedException({
                 message: 'Invalid or expired token',
                 code: ERROR_CODES.INVALID_TOKEN,
@@ -431,9 +455,10 @@ export class NestAuthAuthGuard implements CanActivate {
         }
 
         try {
-            // Validate API key pair
-            const isValid = await this.accessKeyService.validateAccessKey(publicKey, privateKey);
-            if (!isValid) {
+            // One call: cached (no database query when warm) or one read,
+            // with a throttled lastUsedAt write. See authenticateAccessKey.
+            const accessKey: any = await this.accessKeyService.authenticateAccessKey(publicKey, privateKey);
+            if (!accessKey) {
                 this.debugLogger.warn('Invalid API key', 'AuthGuard');
                 if (isOptional) {
                     // Invalid API key but auth is optional - continue without user data
@@ -446,25 +471,23 @@ export class NestAuthAuthGuard implements CanActivate {
                 }
             }
 
-            // Get access key details
-            const accessKey = await this.accessKeyService.getAccessKey(publicKey);
-
             // Same rule as the JWT path: a deactivated (or deleted) user cannot
-            // authenticate. Previously a key kept working after its owner was
-            // disabled, because only the key's own isActive flag was checked.
-            if (!accessKey.user || accessKey.user.isActive === false) {
+            // authenticate. The live user state (cached and invalidated on every
+            // write, like the JWT path) decides — not the key's snapshot.
+            // A cached key carries a snapshot of its owner, so the live user
+            // state (cached, invalidated on every write — the same source the
+            // JWT path uses) decides whether the owner may still authenticate.
+            const ownerState = accessKey.user ? await this.nestAuthCache.getUserState(accessKey.user.id) : null;
+            if (!accessKey.user || !ownerState || ownerState.isActive === false) {
                 this.debugLogger.warn('API key owner is missing or inactive', 'AuthGuard');
                 if (isOptional) {
                     return true;
                 }
                 throw new UnauthorizedException({
-                    message: !accessKey.user ? 'User not found' : 'User is not active',
+                    message: !accessKey.user || !ownerState ? 'User not found' : 'User is not active',
                     code: ERROR_CODES.ACCOUNT_INACTIVE,
                 });
             }
-
-            // Update last used timestamp
-            await this.accessKeyService.updateAccessKeyLastUsed(publicKey);
 
             // Attach user and access key to request
             request.user = accessKey.user;
@@ -577,56 +600,104 @@ export class NestAuthAuthGuard implements CanActivate {
         }
     }
 
-    /**
-     * Per-instance cache of freshly resolved session authz. `session.data.roles`
-     * / `.permissions` are a SIGN-IN-TIME copy (createSessionFromUser) that the
-     * store persists for the session's whole life — so role/permission changes
-     * and revoked memberships never reached signed-in users. Re-resolve them
-     * from the same rows sign-in reads, cached per session for a short window.
-     */
-    private readonly sessionAuthzCache = new Map<string, { at: number; authz: ResolvedSessionAuthz }>();
-    private static readonly SESSION_AUTHZ_CACHE_MAX = 10_000;
-
-    private async refreshSessionAuthz(session: any): Promise<void> {
-        const option = this.authConfigService.getConfig().authorization?.liveSessionRoles;
-        if (option === false) return;
-
+    /** Live session roles apply to sessions createSessionFromUser shaped, unless switched off. */
+    private liveRolesApply(session: any): boolean {
+        if (this.authConfigService.getConfig().authorization?.liveSessionRoles === false) return false;
         const data = session?.data;
-        if (!session?.id || !session?.userId || !data) return;
-        // Only touch sessions whose data createSessionFromUser shaped; leave
-        // custom session payloads alone.
-        if (!Array.isArray(data.roles) && !Array.isArray(data.permissions)) return;
+        if (!session?.id || !session?.userId || !data) return false;
+        // Leave custom session payloads alone.
+        return Array.isArray(data.roles) || Array.isArray(data.permissions);
+    }
 
-        const rawTtl = typeof option === 'object' && option !== null ? option.ttl : undefined;
-        const ttlMs = rawTtl === undefined ? 30_000 : typeof rawTtl === 'string' ? ms(rawTtl as any) : rawTtl;
+    /**
+     * `session.data.roles` / `.permissions` are a SIGN-IN-TIME copy. Bring
+     * them up to date from the rows sign-in reads.
+     *
+     * The resolved grants are cached per session in the auth-state cache,
+     * together with two version markers (the user's and the role catalog's).
+     * Every write that changes access moves a marker, so a cached entry is
+     * used only while nothing relevant changed — and with the Redis store the
+     * markers are shared, so instance B sees a change made on instance A on its
+     * very next request. The entry's TTL is only the backstop for writes the
+     * ORM cannot see.
+     *
+     * A session pinned to a tenant (or to platform access) whose access row
+     * is gone or inactive is revoked: `401 SESSION_REVOKED`.
+     */
+    private async refreshSessionAuthz(session: any, prefetched: GuardPrefetch): Promise<void> {
+        const data = session.data;
+        const entry = prefetched.sessionAuthz;
+        let hasAccess = true;
 
-        const cached = this.sessionAuthzCache.get(session.id);
-        if (cached && ttlMs > 0 && Date.now() - cached.at < ttlMs) {
-            // The store handed us the stale sign-in copy again — apply the
-            // already-resolved values so EVERY request in the window is fresh,
-            // not just the one that did the read.
-            data.roles = cached.authz.roles;
-            data.permissions = cached.authz.permissions;
-            return;
+        if (
+            entry &&
+            prefetched.userVersion &&
+            prefetched.roleVersion &&
+            entry.uv === prefetched.userVersion &&
+            entry.rv === prefetched.roleVersion
+        ) {
+            data.roles = entry.roles;
+            data.permissions = entry.permissions;
+            hasAccess = entry.hasAccess !== false;
+        } else {
+            try {
+                // Markers are read BEFORE the rows, so a change racing this
+                // resolve leaves the entry under the old marker and the next
+                // request resolves again.
+                const versions = await this.nestAuthCache.resolveAuthzVersions(session.userId, {
+                    userVersion: prefetched.userVersion,
+                    roleVersion: prefetched.roleVersion,
+                });
+                const authz = await resolveSessionAuthz(session.userId, data.tenantId, data.isPlatformAccess === true);
+                data.roles = authz.roles;
+                data.permissions = authz.permissions;
+                hasAccess = authz.hasAccess !== false;
+                await this.nestAuthCache.setSessionAuthz(session.id, {
+                    uv: versions.userVersion,
+                    rv: versions.roleVersion,
+                    roles: authz.roles as any[],
+                    permissions: authz.permissions,
+                    hasAccess,
+                    at: Date.now(),
+                });
+            } catch (error) {
+                // A refresh must never break authentication: keep the sign-in copy.
+                this.debugLogger.warn('Live session authz refresh failed - using sign-in copy', 'AuthGuard', {
+                    sessionId: session.id,
+                    error: (error as Error)?.message,
+                });
+                return;
+            }
         }
 
-        try {
-            const authz = await resolveSessionAuthz(session.userId, data.tenantId, data.isPlatformAccess === true);
-            data.roles = authz.roles;
-            data.permissions = authz.permissions;
-
-            if (this.sessionAuthzCache.size >= NestAuthAuthGuard.SESSION_AUTHZ_CACHE_MAX) {
-                const oldest = this.sessionAuthzCache.keys().next().value;
-                if (oldest !== undefined) this.sessionAuthzCache.delete(oldest);
-            }
-            this.sessionAuthzCache.delete(session.id); // re-insert at the tail (LRU-ish)
-            this.sessionAuthzCache.set(session.id, { at: Date.now(), authz });
-        } catch (error) {
-            // A refresh must never break authentication: keep the sign-in copy.
-            this.debugLogger.warn('Live session authz refresh failed - using sign-in copy', 'AuthGuard', {
-                sessionId: session.id,
-                error: (error as Error)?.message,
+        const scoped = !!data.tenantId || data.isPlatformAccess === true;
+        if (!hasAccess && scoped) {
+            await this.sessionManager.revokeSession(session.id, 'access_revoked');
+            throw new UnauthorizedException({
+                message: data.isPlatformAccess ? 'Platform access was removed' : 'Membership in this tenant was removed',
+                code: ERROR_CODES.SESSION_REVOKED,
+                reason: 'access_revoked',
             });
+        }
+    }
+
+    /**
+     * The access token carries the role list from when it was issued. When the
+     * session's live roles differ, say so in a response header so a client
+     * that reads roles from the token knows to refresh. The session, not the
+     * token, is what the guard authorizes against.
+     */
+    private flagChangedRoles(context: ExecutionContext, payload: JWTTokenPayload, session: any): void {
+        try {
+            const tokenRoles = Array.isArray((payload as any)?.roles) ? (payload as any).roles : null;
+            if (!tokenRoles) return;
+            const ids = (list: any[]) => list.map((r) => r?.id ?? r?.name ?? r).filter(Boolean).map(String).sort().join(',');
+            if (ids(tokenRoles) !== ids(session.data.roles ?? [])) {
+                const res = context.switchToHttp().getResponse<Response>();
+                res?.setHeader?.(ROLES_CHANGED_HEADER, '1');
+            }
+        } catch {
+            /* advisory only */
         }
     }
 

@@ -1,9 +1,72 @@
 ---
 title: Logging in under a tenant (ISOLATED)
-description: How login resolves the tenant in ISOLATED mode — slug → tenantId, the login DTO, password reset, and the invite pattern.
+description: How login resolves the tenant in ISOLATED mode — signing in without naming the tenant, slug → tenantId, the login DTO, password reset, and the invite pattern.
 ---
 
 In [ISOLATED mode](/docs/concepts/multi-tenancy#isolated-mode) the **same email is a distinct account per tenant**, so authentication needs to know *which* tenant before it can find the account. This recipe covers how that resolution works end to end.
+
+## Sign in without naming the tenant
+
+*Since 2.19.0 — `tenant.discoverOnLogin`.* Members often don't remember which property or workspace they belong to. Turn this on and the login form only needs **email (or phone) and password**, or a **Google / Apple / other social sign-in**:
+
+```ts
+NestAuthModule.forRoot({
+  tenant: {
+    enabled: true,
+    mode: TenantModeEnum.ISOLATED,
+    discoverOnLogin: true,                 // off by default
+    // or tune it:
+    // discoverOnLogin: { maxTenants: 10, selectionTokenTtl: '5m' },
+  },
+});
+```
+
+`POST /auth/login` **without** `tenantId` then finds the tenant itself:
+
+| Provider | How the tenant is found |
+| --- | --- |
+| `email`, `phone` | The password is checked against the account in **each** tenant that has this email/phone, inside **one** login attempt (one rate-limit hit, one lockout decision). |
+| Google, Apple, Facebook, GitHub, `jwt`, custom `SocialAuthProvider` | The provider token is verified **once**; every tenant where **this provider account** (its `sub` / account id) is already linked matches. Email alone never matches. |
+| `passwordless`, other custom providers | Not supported — the login still needs `tenantId` (`400 TENANT_ID_REQUIRED`). |
+
+What comes back:
+
+- **Exactly one match** — a normal login for that tenant: same session, MFA challenge, `mustChangePassword`, `onLogin` hook and `LOGGED_IN` event as a login that named it.
+- **Several matches** — no session yet. Only the tenants the sign-in **proved** are listed:
+
+  ```json
+  {
+    "requiresTenantSelection": true,
+    "tenants": [{ "id": "…", "slug": "acme", "name": "Acme" }, { "id": "…", "slug": "globex", "name": "Globex" }],
+    "selectionToken": "…",
+    "expiresAt": "2026-12-15T10:05:00.000Z"
+  }
+  ```
+
+  Finish with `POST /auth/login/select-tenant { selectionToken, tenantId }`. Its response is exactly a login's (check `isRequiresMfa`).
+- **No match** — email/phone: the usual `401 INVALID_CREDENTIALS`, so whether the email exists, and in how many tenants, stays hidden. Social: `400 TENANT_ID_REQUIRED` — the provider account isn't linked in any tenant yet, so ask for the tenant and log in with it; first-time linking and sign-up then work as before. Discovery never creates an account.
+
+```ts
+// @ackplus/nest-auth-client (React: useAuth().login / selectLoginTenant)
+const res = await client.login({ providerName: 'email', credentials: { email, password } });
+if (res.requiresTenantSelection) {
+  const tenantId = await showTenantPicker(res.tenants!);   // your UI
+  await client.selectLoginTenant({ selectionToken: res.selectionToken!, tenantId });
+}
+```
+
+Flutter: `client.loginWithEmail(email, password)` returns an `AuthResponse` with `requiresTenantSelection`, `tenants` and `selectionToken`; finish with `client.selectLoginTenant(selectionToken: …, tenantId: …)`. The account switcher's `addAccount` throws `AccountTenantSelectionRequiredError`; finish with `completeTenantSelection(error, tenantId)` (React) or `error.client.selectLoginTenant(...)` then `commitAccount(error.client)`.
+
+`GET /auth/client-config` returns `tenants.discoverOnLogin: true` when it's on, so the form can hide the tenant field.
+
+**Security notes**
+
+- **Bounded work.** At most `maxTenants` (default **10**) tenants are checked per request, one password hash at a time. Accounts beyond the limit aren't found by discovery but can still sign in by naming the tenant. Raise it only if members really belong to more tenants: each extra tenant costs one more password hash on every attempt for that email.
+- **Timing.** A miss still pays for a password hash. Response time does grow with the number of tenants checked (up to `maxTenants`), so it can hint how many tenants an email has, never which ones.
+- **Selection token.** 32 random bytes, stored only as an HMAC, short-lived (`selectionTokenTtl`, default `'5m'`), **single use** (consumed even when the tenant is rejected), and bound to the matched accounts. Membership and account status are checked again when it's redeemed.
+- **What it reveals.** A member who uses one password in several tenants sees those tenants after a correct password — their own data, after proof. A wrong password reveals nothing.
+- **Audit.** A failed attempt emits one `LOGIN_FAILED` with `checkedTenantIds` (every tenant checked).
+- **Keep it off** if your tenants must not have their passwords checked against each other — in ISOLATED mode a password is a per-tenant secret.
 
 ## 1. Resolve a tenant by slug (the property-picker)
 

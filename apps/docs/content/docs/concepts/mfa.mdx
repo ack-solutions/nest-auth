@@ -97,6 +97,8 @@ The server verifies the code matches the secret, then marks the device verified.
 
 A user can enroll multiple TOTP devices (`listTotpDevices`, `removeTotpDevice`) — useful for users who want a phone *and* a hardware token like a YubiKey.
 
+> **MFA changes sign out other devices (2.19.0).** Turning MFA on or off, or removing a TOTP device, ends every **other** session of the user: they get `401 SESSION_REVOKED` and sign in again under the new rules. The session that made the change stays signed in. `onRevoked` fires with reason `'mfa_change'`. Opt out with `mfa: { revokeOtherSessionsOnChange: false }`.
+
 ### What the authenticator app shows
 
 The QR encodes an `otpauth://` URI with two display fields:

@@ -111,6 +111,7 @@ export const NEST_AUTH_ADAPTER_REQUEST = '__nestAuthAdapterRequest';
  */
 export const DEFAULT_ENDPOINTS = {
     login: '/auth/login',
+    selectLoginTenant: '/auth/login/select-tenant',
     passwordlessSend: '/auth/passwordless/send',
     signup: '/auth/signup',
     logout: '/auth/logout',

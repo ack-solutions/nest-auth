@@ -59,6 +59,8 @@ When you run more than one app process:
 - **Memory sessions are out.** Use DATABASE or REDIS.
 - **Sticky sessions are not required** for either DATABASE or REDIS — both are shared state.
 - **Event listeners run on every instance.** If your listener does something user-visible (like sending an email), make sure it's idempotent or run only one instance as the "leader" for side effects.
+- **Role and membership changes reach every instance on the next request** (2.19.0). Resolved grants are cached under version markers stored in the shared cache, so this holds with REDIS; on DATABASE the markers are per process and other instances catch up within the `liveSessionRoles` TTL (30s). The same goes for revocation markers: with REDIS a signed-out session answers `SESSION_REVOKED` on every instance.
+- **API keys are cached too** with REDIS (`accessKeys.cache`), so a warm `ApiKey` request makes no database query and `lastUsedAt` is written at most every 5 minutes.
 - **The user-state cache follows your store.** It is on by default for REDIS, where an invalidation reaches every instance, and off by default for DATABASE because a per-process cache would let instance B serve a deactivated account until the TTL expired. See [user-state cache](/docs/concepts/session-storage#user-state-cache).
 
 ## Sliding expiration trade-off

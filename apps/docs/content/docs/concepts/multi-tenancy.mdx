@@ -109,7 +109,7 @@ Every authenticated request carries an active tenant. The library resolves it in
 2. **`switchTenant` action** *(SHARED only)* — explicit tenant switch via `POST /auth/switch-tenant` rotates the session. Disabled in ISOLATED.
 3. **Default tenant fallback** — if `defaultTenantOptions` is configured and the user has no other tenant, the library puts them in the default.
 
-**At login** the tenant is resolved differently — *before* there's a session: in ISOLATED you pass `tenantId` on the login/signup/forgot-password request (it's how the same email is disambiguated; the lookup is tenant-scoped). Use [`GET /auth/tenants/lookup?slug=`](/docs/recipes/tenant-login-isolated) to turn a human-friendly slug into the `tenantId` for the login form. See [Logging in under a tenant (ISOLATED)](/docs/recipes/tenant-login-isolated).
+**At login** the tenant is resolved differently — *before* there's a session: in ISOLATED you pass `tenantId` on the login/signup/forgot-password request (it's how the same email is disambiguated; the lookup is tenant-scoped). Use [`GET /auth/tenants/lookup?slug=`](/docs/recipes/tenant-login-isolated) to turn a human-friendly slug into the `tenantId` for the login form, or turn on [`tenant.discoverOnLogin`](/docs/recipes/tenant-login-isolated#sign-in-without-naming-the-tenant) so members sign in with email and password (or a social account) alone. See [Logging in under a tenant (ISOLATED)](/docs/recipes/tenant-login-isolated).
 
 The resolved value lands on the [request context](/docs/concepts/request-context) and is what every `@CurrentTenantId()`-style decorator reads.
 
@@ -188,6 +188,10 @@ The server issues a fresh session bound to the new tenant; the client persists t
 A user's roles are tenant-scoped by default. Alice can be `admin` in tenant A and `member` in tenant B. The `NestAuthUserAccess` row holds the per-tenant role assignment.
 
 For roles that span all tenants — global admins, support staff — use [Platform Access](/docs/concepts/user-access-and-platform-access) instead.
+
+### Removing a member
+
+Role changes, and a membership set `inactive` or deleted, reach the member's signed-in sessions on their **next request**, on every instance ([live session roles](/docs/backend/hooks-reference#authorizationlivesessionroles-boolean---ttl-)). A session signed in to a tenant the user no longer belongs to is revoked: `401 SESSION_REVOKED`, `onRevoked` reason `'access_revoked'`. Before 2.19.0 it stayed signed in with no roles. Sessions in the user's other tenants are not affected.
 
 ## Multi-platform / guard pattern
 

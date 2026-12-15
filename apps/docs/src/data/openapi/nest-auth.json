@@ -219,6 +219,64 @@
         ]
       }
     },
+    "/auth/login/select-tenant": {
+      "post": {
+        "description": "With `tenant.discoverOnLogin` (ISOLATED mode), a login without a `tenantId` that matched several tenants returns `{ requiresTenantSelection, tenants, selectionToken }` instead of a session. Send the token back with one of the listed tenant ids to sign in to that tenant. The token is single use and short-lived. The response is the same as a login's (MFA challenge included).",
+        "operationId": "AuthController_selectLoginTenant",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthSelectLoginTenantRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthWithTokensResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Login — finish by choosing a tenant",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/auth/passwordless/send": {
       "post": {
         "operationId": "AuthController_passwordlessSend",
@@ -4652,6 +4710,26 @@
           "password"
         ]
       },
+      "LoginTenantOptionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "slug": {
+            "type": "string",
+            "example": "acme"
+          },
+          "name": {
+            "type": "string",
+            "example": "Acme Inc"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "AuthWithTokensResponseDto": {
         "type": "object",
         "properties": {
@@ -4710,6 +4788,28 @@
             "type": "string",
             "description": "Trust token for trusted device verification",
             "example": "1234567890"
+          },
+          "requiresTenantSelection": {
+            "type": "boolean",
+            "description": "Set when a login without a tenant (`tenant.discoverOnLogin`) matched several tenants. No session was created and the token fields are absent: show `tenants`, then call POST /auth/login/select-tenant.",
+            "example": true
+          },
+          "tenants": {
+            "description": "With `requiresTenantSelection`: the tenants the credentials matched.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginTenantOptionDto"
+            }
+          },
+          "selectionToken": {
+            "type": "string",
+            "description": "With `requiresTenantSelection`: single-use token for POST /auth/login/select-tenant.",
+            "example": "eyJwIjoiZW1haWwifQ.3q2-7w8Jb1lV9YbQm0yX4c3N5R2t7k1HqZ9xP0aBcDe"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "With `requiresTenantSelection`: when `selectionToken` expires (ISO 8601).",
+            "example": "2026-12-15T10:05:00.000Z"
           }
         },
         "required": [
@@ -4960,6 +5060,30 @@
         },
         "required": [
           "credentials"
+        ]
+      },
+      "NestAuthSelectLoginTenantRequestDto": {
+        "type": "object",
+        "properties": {
+          "selectionToken": {
+            "type": "string",
+            "description": "The `selectionToken` from the login response that had `requiresTenantSelection: true`. Single use.",
+            "example": "eyJwIjoiZW1haWwifQ.3q2-7w8Jb1lV9YbQm0yX4c3N5R2t7k1HqZ9xP0aBcDe"
+          },
+          "tenantId": {
+            "type": "string",
+            "description": "One of the tenant ids the login response listed.",
+            "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "rememberMe": {
+            "type": "boolean",
+            "description": "Same as `rememberMe` on login: in cookie mode, `false` issues session cookies.",
+            "example": true
+          }
+        },
+        "required": [
+          "selectionToken",
+          "tenantId"
         ]
       },
       "NestAuthPasswordlessSendRequestDto": {
@@ -5398,6 +5522,11 @@
               "isolated",
               "shared"
             ]
+          },
+          "discoverOnLogin": {
+            "type": "boolean",
+            "example": false,
+            "description": "True when an ISOLATED-mode login may omit `tenantId` (`tenant.discoverOnLogin`); the login form can then ask for email and password only."
           },
           "options": {
             "type": "array",

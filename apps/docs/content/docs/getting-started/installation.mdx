@@ -64,7 +64,7 @@ import { AuthClient } from '@ackplus/nest-auth-client';
 pnpm add @ackplus/nest-auth-client @ackplus/nest-auth-contracts
 ```
 
-No peer dependencies. Works in Node 18+, modern browsers, React Native, Cloudflare Workers, Deno, Bun.
+No peer dependencies. Works in Node 18+, modern browsers, React Native, Cloudflare Workers, Deno, Bun. Ships both ESM (`import`) and CommonJS (`require`); before 2.19.0 the ESM build could not be loaded by Node without a bundler ([#16](https://github.com/ack-solutions/nest-auth/issues/16)).
 
 ## TypeScript config
 

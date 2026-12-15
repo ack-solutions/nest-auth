@@ -13,6 +13,7 @@
     "post-auth-forgot-password",
     "post-auth-invite",
     "post-auth-login",
+    "post-auth-login-select-tenant",
     "post-auth-logout",
     "post-auth-logout-all",
     "post-auth-mfa-verify",

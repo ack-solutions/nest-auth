@@ -15,6 +15,8 @@ export enum NestAuthOTPTypeEnum {
     EMAIL_VERIFICATION = 'email_verification',
     PHONE_VERIFICATION = 'phone_verification',
     MFA = 'mfa',
+    /** Single-use token that finishes an ISOLATED-mode login once the member picks a tenant. */
+    TENANT_SELECTION = 'tenant_selection',
 }
 
 // MFA Method Enum (Needed for AuthResponse and others)
@@ -185,8 +187,47 @@ export type ISessionUserData<
 // permissions: string[];
 // }
 
+/** One tenant a sign-in matched, offered for selection. */
+export interface ILoginTenantOption {
+    id: string;
+    slug?: string;
+    name?: string;
+}
+
+/**
+ * Returned by `POST /auth/login` (with `tenant.discoverOnLogin`) when the
+ * credentials matched accounts in more than one tenant. No session exists yet:
+ * finish with `POST /auth/login/select-tenant { selectionToken, tenantId }`.
+ */
+export interface ILoginTenantSelectionResponse {
+    message?: string;
+    requiresTenantSelection: true;
+    /** Only the tenants whose account the credentials matched. */
+    tenants: ILoginTenantOption[];
+    /** Single use, short-lived. Send it back with the chosen tenant id. */
+    selectionToken: string;
+    /** ISO timestamp when `selectionToken` stops working. */
+    expiresAt: string;
+}
+
+export interface ISelectLoginTenantRequest {
+    selectionToken: string;
+    tenantId: string;
+    /** Same meaning as on `ILoginRequest`. */
+    rememberMe?: boolean;
+}
+
 export interface IAuthResponse extends ITokenPair {
     message?: string;
+    /**
+     * Set when the login matched several tenants (`tenant.discoverOnLogin`).
+     * The token fields are then absent; read `tenants` and `selectionToken`
+     * and call `selectTenant()` / `POST /auth/login/select-tenant`.
+     */
+    requiresTenantSelection?: boolean;
+    tenants?: ILoginTenantOption[];
+    selectionToken?: string;
+    expiresAt?: string;
     isRequiresMfa?: boolean;
     mfaMethods?: NestAuthMFAMethodEnum[];
     defaultMfaMethod?: NestAuthMFAMethodEnum;

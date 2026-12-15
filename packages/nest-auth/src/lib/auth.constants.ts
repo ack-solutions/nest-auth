@@ -110,6 +110,8 @@ export const MFA_ERROR_CODES = {
 export const SESSION_ERROR_CODES = {
     SESSION_NOT_FOUND: 'SESSION_NOT_FOUND',
     SESSION_EXPIRED: 'SESSION_EXPIRED',
+    /** The session was ended by the server (logout elsewhere, admin, password/MFA change, lost membership). Sign in again. */
+    SESSION_REVOKED: 'SESSION_REVOKED',
     SESSION_INVALID: 'SESSION_INVALID',
     /**
      * The session STORE could not be reached (e.g. Redis is down) — distinct
@@ -178,6 +180,8 @@ export const USER_ERROR_CODES = {
 // Tenant Error Codes
 export const TENANT_ERROR_CODES = {
     TENANT_NOT_FOUND: 'TENANT_NOT_FOUND',
+    /** The tenant-selection token is unknown, expired, already used, or the tenant isn't one it offered. */
+    TENANT_SELECTION_INVALID: 'TENANT_SELECTION_INVALID',
     TENANT_ALREADY_EXISTS: 'TENANT_ALREADY_EXISTS',
     INVALID_TENANT: 'INVALID_TENANT',
     /** A `tenantId` was supplied, but `tenant.enabled = false` on the server. */
@@ -285,6 +289,8 @@ export const NestAuthEvents = {
     PASSWORD_CHANGED: 'nest_auth.password_changed',
     TWO_FACTOR_ENABLED: 'nest_auth.two_factor_enabled',
     TWO_FACTOR_DISABLED: 'nest_auth.two_factor_disabled',
+    /** A TOTP device was removed by its owner. Payload: { userId, deviceId }. */
+    MFA_DEVICE_REMOVED: 'nest_auth.mfa_device_removed',
     /** A recovery (backup) code was redeemed to complete a sign-in. Payload: { user, session, tokens }. */
     MFA_RECOVERY_CODE_USED: 'nest_auth.mfa_recovery_code_used',
 
@@ -301,6 +307,24 @@ export const NestAuthEvents = {
      * Useful for warming a cache of your own, or for auditing.
      */
     USER_STATE_INVALIDATED: 'nest_auth.user.state_invalidated',
+    /**
+     * A user's grants (or every role's, `scope: 'roles'`) changed, so live
+     * sessions re-resolve roles and permissions on their next request.
+     * Payload: { scope: 'user' | 'roles', userId? }.
+     */
+    AUTHZ_CHANGED: 'nest_auth.authz.changed',
+    /**
+     * A session was ended by the server (logout, admin, password change, MFA
+     * change, membership loss, eviction, reuse detection…).
+     * Payload: { sessionId, userId, reason }.
+     */
+    SESSION_REVOKED: 'nest_auth.session.revoked',
+    /**
+     * A session was refused because it expired: `reason: 'idle'` (past its
+     * expiry) or `'absolute'` (past `session.absoluteLifetime`).
+     * Payload: { sessionId, userId, reason }.
+     */
+    SESSION_EXPIRED: 'nest_auth.session.expired',
 
     // Tenant events
     TENANT_CREATED: 'nest_auth.tenant.created',

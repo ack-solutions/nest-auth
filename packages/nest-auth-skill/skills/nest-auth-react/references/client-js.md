@@ -36,7 +36,7 @@ export async function boot(auth: AuthClient) {
 }
 ```
 
-Every auth call is a method on the client. State listeners: `onLogout`, `onTokenRefreshed`, `onTokensSet`, `onTokensRemoved`, `onError`, `subscribeTokenState`. Methods: `signup`, `login`, `socialLogin`, `logout`, `logoutAll`, `refresh`, `verifySession`, `passwordlessSend`, `passwordlessLogin`, `forgotPassword`, `verifyForgotPasswordOtp`, `resetPassword`, `changePassword`, `sendEmailVerification`, `verifyEmail`, `send2fa`, `verify2fa`, `setupTotp`, `switchTenant`, `getClientConfig`. Request shapes are in the feature reference files.
+Every auth call is a method on the client. State listeners: `onLogout`, `onTokenRefreshed`, `onTokensSet`, `onTokensRemoved`, `onError`, `subscribeTokenState`. Methods: `signup`, `login`, `selectLoginTenant` (finishes a login that returned `requiresTenantSelection`), `socialLogin`, `logout`, `logoutAll`, `refresh`, `verifySession`, `passwordlessSend`, `passwordlessLogin`, `forgotPassword`, `verifyForgotPasswordOtp`, `resetPassword`, `changePassword`, `sendEmailVerification`, `verifyEmail`, `send2fa`, `verify2fa`, `setupTotp`, `switchTenant`, `getClientConfig`. Request shapes are in the feature reference files.
 
 ## Send auth on the app's own API calls
 

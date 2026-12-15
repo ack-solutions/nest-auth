@@ -28,9 +28,9 @@ void main() {
         'PORT': '$port',
         'DB_DRIVER': 'sqljs',
         'NODE_ENV': 'test',
-        'JWT_SECRET': 'flutter-sdk-test-jwt-secret',
-        'TRUSTED_DEVICE_SECRET': 'flutter-sdk-test-trusted-device-secret',
-        'ADMIN_CONSOLE_SECRET_KEY': 'flutter-sdk-test-admin-secret',
+        'JWT_SECRET': 'flutter-sdk-test-jwt-secret-0123456789abcdef',
+        'TRUSTED_DEVICE_SECRET': 'flutter-sdk-test-trusted-device-secret-0123456789',
+        'ADMIN_CONSOLE_SECRET_KEY': 'flutter-sdk-test-admin-secret-0123456789abcdef',
         'TENANT_MODE': 'disabled',
       },
     );

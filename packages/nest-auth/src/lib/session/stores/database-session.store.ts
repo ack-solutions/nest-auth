@@ -11,6 +11,20 @@ import { SessionPayload } from '../../core/interfaces/token-payload.interface';
 export class DatabaseSessionStore implements SessionStore {
     constructor(private readonly repository: TypeORMSessionRepository) {}
 
+    /** Forwarded to the repository, which is what finds expired rows. */
+    get onExpired() {
+        return this.repository.onExpired;
+    }
+
+    set onExpired(handler: ((session: NestAuthSession) => void | Promise<void>) | undefined) {
+        this.repository.onExpired = handler;
+    }
+
+    /** Marks this store as reporting lazy expiry (see SessionManagerService). */
+    noteExpired(): void {
+        /* the repository reports; this only advertises support */
+    }
+
     create(session: SessionPayload): Promise<NestAuthSession> {
         return this.repository.create(session);
     }

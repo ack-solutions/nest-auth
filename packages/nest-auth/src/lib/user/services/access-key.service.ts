@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
+import ms from 'ms';
+import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NestAuthAccessKey } from '../entities/access-key.entity';
@@ -17,6 +19,23 @@ import { AuthConfigService } from '../../core/services/auth-config.service';
  */
 const ACCESS_KEY_SECRET_DOMAIN = 'nest_auth:access_key_secret:v1:';
 
+/** Relations an API-key request needs: the owner and their grants. */
+const KEY_RELATIONS = [
+    'user',
+    'user.userAccesses',
+    'user.userAccesses.roles',
+    'user.userAccesses.roles.rolePermissions',
+    'user.userAccesses.roles.rolePermissions.permission',
+];
+
+/** A resolved key as cached between requests (plain data, no entity methods). */
+interface CachedAccessKey {
+    key: any;
+    /** Authz markers it was resolved under. */
+    uv: string;
+    rv: string;
+}
+
 @Injectable()
 export class AccessKeyService {
     constructor(
@@ -26,8 +45,133 @@ export class AccessKeyService {
         @InjectRepository(NestAuthUser)
         private userRepository: Repository<NestAuthUser>,
 
-        private eventEmitter: EventEmitter2
+        private eventEmitter: EventEmitter2,
+
+        @Optional() private readonly cache?: NestAuthCacheService,
     ) { }
+
+    /** `accessKeys.lastUsedUpdateInterval` in ms (default 5 minutes). */
+    private lastUsedIntervalMs(): number {
+        const raw = AuthConfigService.getOptions().accessKeys?.lastUsedUpdateInterval ?? '5m';
+        const value = typeof raw === 'string' ? ms(raw as any) : Number(raw);
+        return Number.isFinite(value) && value >= 0 ? value : 5 * 60 * 1000;
+    }
+
+    private secretMatches(storedHash: string | undefined, privateKey: string): boolean {
+        if (!storedHash) return false;
+        const expected = Buffer.from(storedHash, 'utf8');
+        const actual = Buffer.from(this.hashSecret(privateKey), 'utf8');
+        // Unequal length = legacy plaintext-stored key (pre-B-12): invalid.
+        return expected.length === actual.length && timingSafeEqual(expected, actual);
+    }
+
+    private static usable(key: any): boolean {
+        if (!key || key.isActive === false) return false;
+        if (key.expiresAt && new Date(key.expiresAt).getTime() < Date.now()) return false;
+        return true;
+    }
+
+    /**
+     * Authenticate an `ApiKey <public>.<private>` credential for a request.
+     *
+     * Returns the key with its owner and grants, or `null` when the pair is
+     * unknown, inactive, expired or wrong. Replaces the old per-request
+     * sequence (validate → load → load again → write), which cost several
+     * database reads and a write on EVERY request:
+     *
+     * - The resolved key is cached (see `accessKeys.cache`) under the owner's
+     *   authz markers, so a warm request makes no database query; a role or
+     *   membership change, or a write to the key itself, drops it.
+     * - Without the cache it is one read.
+     * - `lastUsedAt` is written at most every `accessKeys.lastUsedUpdateInterval`.
+     *
+     * A key served from the cache is rebuilt as entity instances, so callers
+     * see the same shape either way.
+     */
+    async authenticateAccessKey(publicKey: string, privateKey: string): Promise<NestAuthAccessKey | null> {
+        const cacheOn = !!this.cache?.accessKeyCacheEnabled;
+        let key: any = null;
+
+        if (cacheOn) {
+            const entry = await this.cache!.getAccessKeyEntry<CachedAccessKey>(publicKey);
+            if (entry?.key?.userId) {
+                const pre = await this.cache!.prefetchAccessKeyState(entry.key.userId);
+                if (pre.userVersion && pre.roleVersion && entry.uv === pre.userVersion && entry.rv === pre.roleVersion) {
+                    key = this.hydrate(entry.key);
+                } else {
+                    // Stale: markers known, so reload and re-cache under them.
+                    key = await this.loadAndCache(publicKey, entry.key.userId, pre);
+                }
+            } else {
+                // Cold: find the owner first so the markers are read BEFORE the
+                // grants are (a change racing the load then leaves the entry
+                // under the old marker, and the next request reloads).
+                const owner = await this.accessKeyRepository.findOne({ where: { publicKey }, select: { id: true, userId: true } });
+                if (!owner?.userId) return null;
+                const pre = await this.cache!.prefetchAccessKeyState(owner.userId);
+                key = await this.loadAndCache(publicKey, owner.userId, pre);
+            }
+        } else {
+            key = await this.accessKeyRepository.findOne({ where: { publicKey }, relations: KEY_RELATIONS });
+        }
+
+        if (!AccessKeyService.usable(key) || !this.secretMatches(key.privateKey, privateKey)) {
+            return null;
+        }
+
+        await this.touchLastUsed(key, cacheOn);
+        return key as NestAuthAccessKey;
+    }
+
+    /**
+     * Turn a cached plain copy back into entity instances (owner, accesses,
+     * roles included) with real Date fields, so `request.user` behaves the
+     * same whether the key came from the cache or the database.
+     */
+    private hydrate(plain: any): NestAuthAccessKey {
+        const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+        const revive = (value: any): any => {
+            if (typeof value === 'string' && ISO.test(value)) return new Date(value);
+            if (Array.isArray(value)) return value.map(revive);
+            if (value && typeof value === 'object') {
+                for (const k of Object.keys(value)) value[k] = revive(value[k]);
+            }
+            return value;
+        };
+        const revived: Record<string, unknown> = revive(JSON.parse(JSON.stringify(plain)));
+        return this.accessKeyRepository.create(revived as any) as unknown as NestAuthAccessKey;
+    }
+
+    private async loadAndCache(publicKey: string, userId: string, pre: { userVersion: string | null; roleVersion: string | null }): Promise<any> {
+        const versions = await this.cache!.resolveAuthzVersions(userId, pre);
+        const loaded = await this.accessKeyRepository.findOne({ where: { publicKey }, relations: KEY_RELATIONS });
+        if (!loaded) return null;
+        // Plain copy: what the cache stores and serves.
+        const plain = JSON.parse(JSON.stringify(loaded));
+        await this.cache!.setAccessKeyEntry<CachedAccessKey>(publicKey, { key: plain, uv: versions.userVersion, rv: versions.roleVersion });
+        return loaded;
+    }
+
+    /** Write `lastUsedAt` at most once per interval per key. */
+    private async touchLastUsed(key: any, cacheOn: boolean): Promise<void> {
+        const now = Date.now();
+        const last = key.lastUsedAt ? new Date(key.lastUsedAt).getTime() : 0;
+        const interval = this.lastUsedIntervalMs();
+        if (interval > 0 && now - last < interval) return;
+
+        // A column-only UPDATE: no entity reload, and it does not count as a
+        // change to the key (the cached entry stays valid).
+        await this.accessKeyRepository.update({ id: key.id }, { lastUsedAt: new Date(now) });
+        key.lastUsedAt = new Date(now);
+
+        if (cacheOn) {
+            const entry = await this.cache!.getAccessKeyEntry<CachedAccessKey>(key.publicKey);
+            if (entry?.key) {
+                entry.key.lastUsedAt = new Date(now).toISOString();
+                await this.cache!.setAccessKeyEntry(key.publicKey, entry);
+            }
+        }
+    }
 
     private generateKeyPair(): { publicKey: string; privateKey: string } {
         const privateKey = randomBytes(32).toString('hex');
@@ -179,6 +323,7 @@ export class AccessKeyService {
         accessKey.isActive = false;
 
         const updatedKey = await this.accessKeyRepository.save(accessKey);
+        await this.cache?.invalidateAccessKey(publicKey);
 
         // Emit access key deactivated event
         await this.eventEmitter.emitAsync(
@@ -201,7 +346,9 @@ export class AccessKeyService {
     async setAccessKeyExpiry(publicKey: string, expiresAt: Date): Promise<NestAuthAccessKey> {
         const accessKey = await this.getAccessKey(publicKey);
         accessKey.expiresAt = expiresAt;
-        return this.accessKeyRepository.save(accessKey);
+        const saved = await this.accessKeyRepository.save(accessKey);
+        await this.cache?.invalidateAccessKey(publicKey);
+        return saved;
     }
 
     async deleteAccessKey(publicKey: string): Promise<void> {
@@ -217,5 +364,6 @@ export class AccessKeyService {
         );
 
         await this.accessKeyRepository.remove(accessKey);
+        await this.cache?.invalidateAccessKey(publicKey);
     }
 }

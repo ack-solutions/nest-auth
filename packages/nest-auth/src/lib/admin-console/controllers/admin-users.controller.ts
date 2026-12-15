@@ -587,6 +587,12 @@ export class AdminUsersController {
     // Save all changes
     await user.save();
 
+    // A password set by an admin ends every session the user had: whoever was
+    // signed in with the old password must sign in with the new one.
+    if (dto.password) {
+      await this.sessionManager.revokeAllUserSessions(user.id, 'password_change');
+    }
+
     const config = this.authConfigService.getConfig();
     const tenantEnabled = config.tenant?.enabled === true;
     const tenantMode = config.tenant?.mode ?? TenantModeEnum.ISOLATED;

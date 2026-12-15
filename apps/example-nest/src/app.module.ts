@@ -38,6 +38,8 @@ enum RoleGuardEnum {
  *   - `disabled` (default) — single-tenant; tenantId is rejected.
  *   - `shared`             — global users that can join multiple tenants (switchTenant).
  *   - `isolated`           — users scoped per tenant (same email allowed per tenant).
+ *     Set `TENANT_DISCOVER_ON_LOGIN=true` to let login omit the tenant
+ *     (`tenant.discoverOnLogin`); `TENANT_DISCOVER_MAX` caps the tenants checked.
  */
 function buildTenantConfig() {
   const mode = (process.env.TENANT_MODE || 'disabled').toLowerCase();
@@ -45,7 +47,13 @@ function buildTenantConfig() {
     return { enabled: true, mode: TenantModeEnum.SHARED };
   }
   if (mode === 'isolated') {
-    return { enabled: true, mode: TenantModeEnum.ISOLATED };
+    const discover = process.env.TENANT_DISCOVER_ON_LOGIN === 'true';
+    const max = Number(process.env.TENANT_DISCOVER_MAX);
+    return {
+      enabled: true,
+      mode: TenantModeEnum.ISOLATED,
+      ...(discover ? { discoverOnLogin: Number.isFinite(max) && max > 0 ? { maxTenants: max } : true } : {}),
+    };
   }
   return { enabled: false };
 }

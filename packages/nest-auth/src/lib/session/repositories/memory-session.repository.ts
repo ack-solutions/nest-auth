@@ -49,6 +49,7 @@ export class MemorySessionRepository extends BaseSessionRepository {
         // Check expiration
         if (this.isExpired(session)) {
             await this.delete(sessionId);
+            await this.noteExpired(session);
             return null;
         }
 

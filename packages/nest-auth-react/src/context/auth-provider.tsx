@@ -28,6 +28,7 @@ import {
     ISetupTotpRequest,
     IToggleMfaRequest,
     ISwitchTenantRequest,
+    ISelectLoginTenantRequest,
     IPasswordlessSendRequest,
     IPasswordlessLoginRequest,
 } from '@ackplus/nest-auth-client';
@@ -202,6 +203,23 @@ export function AuthProvider({
         setError(null);
         try {
             const response = await client.login(dto);
+
+            // No session yet when MFA is pending or a tenant must be chosen.
+            if (!response.isRequiresMfa && !response.requiresTenantSelection) {
+                await getSessionData();
+            }
+
+            return response;
+        } catch (err) {
+            setError(err as AuthError);
+            throw err;
+        }
+    }, [client, getSessionData]);
+
+    const selectLoginTenant = useCallback(async (dto: ISelectLoginTenantRequest) => {
+        setError(null);
+        try {
+            const response = await client.selectLoginTenant(dto);
 
             if (!response.isRequiresMfa) {
                 await getSessionData();
@@ -593,6 +611,7 @@ export function AuthProvider({
         // Core auth
         getSessionData,
         login,
+        selectLoginTenant,
         signup,
         logout,
         logoutAll,
@@ -638,6 +657,7 @@ export function AuthProvider({
         sessionDataLoading,
         getSessionData,
         login,
+        selectLoginTenant,
         signup,
         logout,
         logoutAll,

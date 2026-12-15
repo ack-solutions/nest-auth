@@ -56,6 +56,7 @@ import { OtpFlowService } from './otp-flow.service';
 import { LogoutService } from './logout.service';
 import { SessionTokenService } from './session-token.service';
 import { DisposableEmailService } from './disposable-email.service';
+import { LoginTenantDiscoveryService } from './login-tenant-discovery.service';
 import { PasswordlessCodeRequestedEvent } from '../events/passwordless-code-requested.event';
 import { chain, omit, pick } from 'lodash';
 import { NestAuthRole } from '../../role/entities/role.entity';
@@ -105,6 +106,8 @@ export class AuthService {
         private readonly sessionTokenService: SessionTokenService,
 
         private readonly disposableEmail: DisposableEmailService,
+
+        private readonly tenantDiscovery: LoginTenantDiscoveryService,
 
         @Inject(NEST_AUTH_TENANT_CONTEXT_SERVICE)
         private readonly tenantContext: ITenantContextService,
@@ -303,10 +306,19 @@ export class AuthService {
 
         this.debugLogger.logFunctionEntry('login', 'AuthService', { providerName, createUserIfNotExists, guard, tenantId });
 
+        // Filled in by tenant discovery so a failed attempt's audit event lists
+        // every tenant that was checked.
+        const audit: { checkedTenantIds?: string[] } = {};
+
         try {
             // Platform-admin login is tenant-agnostic; nothing to validate.
             if (!isPlatformAccess) {
                 this.assertTenantIdAllowed(tenantId);
+            }
+
+            // ISOLATED mode + `tenant.discoverOnLogin`: no tenant named, so find it.
+            if (!isPlatformAccess && !tenantId && this.tenantDiscovery.options()) {
+                return await this.loginWithTenantDiscovery(input, audit);
             }
 
             let resolvedTenantId: string | null = null;
@@ -319,23 +331,8 @@ export class AuthService {
 
             this.debugLogger.logAuthOperation('login', providerName, undefined, { tenantId, resolvedTenantId, createUserIfNotExists, isPlatformAccess });
 
-            const provider = this.authProviderRegistry.getProvider(providerName);
+            const provider = this.getLoginProvider(input);
 
-            if (!provider) {
-                throw new UnauthorizedException({
-                    message: 'Invalid authentication providerName or provider is not enabled',
-                    code: ERROR_CODES.INVALID_PROVIDER,
-                });
-            }
-
-            const requiredFields = provider.getRequiredFields();
-
-            if (!requiredFields.every(field => credentials[field])) {
-                throw new BadRequestException({
-                    message: `Missing ${requiredFields.join(', ')} required fields`,
-                    code: ERROR_CODES.MISSING_REQUIRED_FIELDS,
-                });
-            }
             const authProviderUser = await provider.validate(credentials, resolvedTenantId);
 
             // Resolve the already-linked identity for this validated principal.
@@ -347,7 +344,9 @@ export class AuthService {
             // `validate().userId` is the OAuth `sub`, not our UUID, and feeding
             // that to the `uuid` userId column 500s on Postgres. See
             // `BaseAuthProvider.findLinkedIdentity` / `SocialAuthProvider`.
-            const identity = await provider.findLinkedIdentity(authProviderUser);
+            // Scoped to the tenant, so ISOLATED mode can't resolve another
+            // tenant's account for the same provider account.
+            const identity = await provider.findLinkedIdentity(authProviderUser, resolvedTenantId);
 
             let user: NestAuthUser | null = identity?.user || null;
 
@@ -368,110 +367,298 @@ export class AuthService {
                 user = await this.applyProviderVerification(user, authProviderUser);
             }
 
-            if (user.isActive === false) {
-                throw new UnauthorizedException({
-                    message: 'Your account is suspended, please contact support',
-                    code: ERROR_CODES.ACCOUNT_INACTIVE,
-                });
-            }
-
-            const { user: authUser, userAccess, platformAccess } = await this.getUserWithAccess(user.id, resolvedTenantId, isPlatformAccess);
-            // Apply onLogin hook if configured - BEFORE session creation
-            // This allows role sync to be reflected in the session
-            if (this.authConfig.loginHooks?.onLogin) {
-                this.debugLogger.debug('Applying loginHooks.onLogin hook', 'AuthService', { userId: authUser.id });
-                const request = RequestContext.currentRequest();
-                await this.authConfig.loginHooks.onLogin(authUser, input, { userAccess, platformAccess, request, provider });
-            }
-
-
-            if (isPlatformAccess) {
-                if (authUser && !platformAccess) {
-                    throw new ForbiddenException({
-                        message: 'Only platform admins can login',
-                        code: ERROR_CODES.ACCESS_DENIED,
-                    });
-                }
-            } else {
-                await this.ensureTenantAccess(authUser, resolvedTenantId, createUserIfNotExists);
-            }
-
-
-            let isRequiresMfa = false;
-            let isTrusted = false;
-
-            if (!provider.skipMfa) {
-                isRequiresMfa = await this.mfaService.isRequiresMfa(authUser.id);
-            }
-            user.isMfaEnabled = isRequiresMfa;
-
-            if (guard && (platformAccess || userAccess)) {
-                let guardRoles: NestAuthRole[] = [];
-                if (isPlatformAccess) {
-                    guardRoles = platformAccess?.roles ?? [];
-                } else {
-                    guardRoles = userAccess?.roles ?? [];
-                }
-
-                const isExistsGuard = guardRoles.some(r => r.guard === guard);
-                if (!isExistsGuard) {
-                    throw new UnauthorizedException({
-                        message: 'Invalid credentials',
-                        code: ERROR_CODES.INVALID_CREDENTIALS,
-                    });
-                }
-            }
-
-            let session = await this.sessionManager.createSessionFromUser(authUser, userAccess, {
+            return await this.completeLogin({
+                input,
+                provider,
+                user,
                 tenantId: resolvedTenantId,
-                platformAccess: platformAccess,
-                isPlatformAccess: isPlatformAccess ?? false
+                isPlatformAccess,
+                allowAutoJoin: createUserIfNotExists,
             });
-
-            if (isRequiresMfa) {
-                isTrusted = await this.checkTrustedDevice(user);
-
-                if (isTrusted) {
-                    isRequiresMfa = false;
-                }
-
-                session = await this.sessionManager.updateSession(session.id, {
-                    data: { ...session.data, isMfaEnabled: true, isMfaVerified: isTrusted }
-                });
-            }
-
-            const tokens = await this.generateTokensFromSession(session);
-
-            // Emit login event
-            await this.eventEmitter.emitAsync(
-                NestAuthEvents.LOGGED_IN,
-                new UserLoggedInEvent({
-                    user: authUser,
-                    userAccess,
-                    platformAccess,
-                    tenantId,
-                    input,
-                    provider,
-                    session,
-                    tokens,
-                    isRequiresMfa
-                })
-            );
-
-            return this.generateAuthResponse(authUser, session, tokens, isRequiresMfa);
         } catch (error) {
             this.debugLogger.logError(error, 'login', { providerName, createUserIfNotExists });
             // HIPAA §164.312(b) — record failed access attempts. Emitted before
             // handleError so the audit trail captures it even if a custom
             // errorHandler transforms/re-throws.
-            await this.emitLoginFailed(input, error);
+            await this.emitLoginFailed(input, error, audit.checkedTenantIds);
             this.handleError(error, 'login');
             throw error;
         }
     }
 
+    /**
+     * Finish a login started without a tenant that matched several tenants
+     * (`tenant.discoverOnLogin`). Redeems the single-use `selectionToken` for
+     * the chosen tenant and signs in exactly as a login that named the tenant
+     * would: same session, MFA challenge, `mustChangePassword`, hooks, events.
+     */
+    async selectLoginTenant(dto: { selectionToken: string; tenantId: string; rememberMe?: boolean }): Promise<AuthResponseDto> {
+        const auditInput = { providerName: undefined, credentials: {}, tenantId: dto?.tenantId } as any as NestAuthLoginRequestDto;
+        try {
+            if (!this.tenantDiscovery.options()) {
+                throw new BadRequestException({
+                    message: 'Signing in without a tenant is not enabled on this deployment.',
+                    code: ERROR_CODES.TENANT_SELECTION_INVALID,
+                });
+            }
+
+            const redeemed = await this.tenantDiscovery.redeemSelectionToken(dto?.selectionToken, dto?.tenantId);
+            if (!redeemed) {
+                throw new UnauthorizedException({
+                    message: 'This sign-in has expired or was already used. Please sign in again.',
+                    code: ERROR_CODES.TENANT_SELECTION_INVALID,
+                });
+            }
+            auditInput.providerName = redeemed.providerName;
+
+            const provider = this.authProviderRegistry.getProvider(redeemed.providerName);
+            if (!provider) {
+                throw new UnauthorizedException({
+                    message: 'Invalid authentication providerName or provider is not enabled',
+                    code: ERROR_CODES.INVALID_PROVIDER,
+                });
+            }
+
+            const input = {
+                providerName: redeemed.providerName,
+                credentials: {},
+                tenantId: redeemed.tenantId,
+                ...(redeemed.guard ? { guard: redeemed.guard } : {}),
+                ...(typeof dto.rememberMe === 'boolean' ? { rememberMe: dto.rememberMe } : {}),
+            } as NestAuthLoginRequestDto;
+
+            return await this.completeLogin({
+                input,
+                provider,
+                user: redeemed.user,
+                tenantId: redeemed.tenantId,
+                isPlatformAccess: false,
+                allowAutoJoin: false,
+            });
+        } catch (error) {
+            this.debugLogger.logError(error, 'selectLoginTenant', { tenantId: dto?.tenantId });
+            await this.emitLoginFailed(auditInput, error);
+            this.handleError(error, 'login');
+            throw error;
+        }
+    }
+
+    /**
+     * `tenant.discoverOnLogin`: an ISOLATED-mode login that names no tenant.
+     *
+     * - Password providers (email / phone): the password is checked against
+     *   each tenant account for the identifier, up to `maxTenants`, within this
+     *   ONE attempt (one rate-limit hit, one lockout decision).
+     * - Social / external providers: the provider token is verified once, then
+     *   every tenant account already linked to that provider account matches.
+     *
+     * One match signs in directly. Several return a selection response holding
+     * only the matched tenants. None answers exactly like a wrong password
+     * (password providers), or asks for a tenant (social: the provider account
+     * isn't linked anywhere yet, so the client falls back to naming the tenant,
+     * where first-time linking and sign-up work as before).
+     */
+    private async loginWithTenantDiscovery(
+        input: NestAuthLoginRequestDto,
+        audit: { checkedTenantIds?: string[] },
+    ): Promise<AuthResponseDto> {
+        const provider = this.getLoginProvider(input);
+
+        if (!provider.tenantDiscovery) {
+            // This provider can't find its tenant (e.g. passwordless codes are
+            // issued per tenant): same answer as without the option.
+            await this.tenantService.resolveTenantId(undefined);
+        }
+
+        let validated: AuthProviderUser | null = null;
+        let matches: Array<{ user: NestAuthUser; tenant: { id: string; slug?: string; name?: string } }>;
+
+        if (provider.tenantDiscovery === 'password') {
+            const result = await this.tenantDiscovery.discoverByPassword(provider, input.credentials, input.guard);
+            audit.checkedTenantIds = result.checkedTenantIds;
+            matches = result.matches;
+            if (!matches.length) {
+                throw new UnauthorizedException({ message: 'Invalid credentials', code: ERROR_CODES.INVALID_CREDENTIALS });
+            }
+        } else {
+            validated = await provider.validate(input.credentials, undefined);
+            if (!validated?.userId) {
+                throw new UnauthorizedException({ message: 'Invalid credentials', code: ERROR_CODES.INVALID_CREDENTIALS });
+            }
+            const result = await this.tenantDiscovery.discoverBySubject(provider, validated.userId, input.guard);
+            audit.checkedTenantIds = result.checkedTenantIds;
+            matches = result.matches;
+            if (!matches.length) {
+                throw new BadRequestException({
+                    message: 'This sign-in is not linked to an account in any tenant yet. Choose your tenant to continue.',
+                    code: ERROR_CODES.TENANT_ID_REQUIRED,
+                });
+            }
+        }
+
+        if (matches.length === 1) {
+            const [{ user: matchedUser, tenant }] = matches;
+            const user = validated ? await this.applyProviderVerification(matchedUser, validated) : matchedUser;
+            return this.completeLogin({
+                // Hooks and events see the tenant the login resolved to.
+                input: { ...input, tenantId: tenant.id } as NestAuthLoginRequestDto,
+                provider,
+                user,
+                tenantId: tenant.id,
+                isPlatformAccess: false,
+                allowAutoJoin: false,
+            });
+        }
+
+        const { selectionToken, expiresAt } = await this.tenantDiscovery.issueSelectionToken(
+            matches as any,
+            { p: provider.providerName, ...(input.guard ? { g: input.guard } : {}) },
+        );
+
+        return {
+            requiresTenantSelection: true,
+            tenants: matches.map(({ tenant }) => ({ id: tenant.id, slug: tenant.slug, name: tenant.name })),
+            selectionToken,
+            expiresAt: expiresAt.toISOString(),
+        } as any as AuthResponseDto;
+    }
+
+    /** Look up the login's provider and check its required credential fields. */
+    private getLoginProvider(input: NestAuthLoginRequestDto): BaseAuthProvider {
+        const provider = this.authProviderRegistry.getProvider(input.providerName);
+
+        if (!provider) {
+            throw new UnauthorizedException({
+                message: 'Invalid authentication providerName or provider is not enabled',
+                code: ERROR_CODES.INVALID_PROVIDER,
+            });
+        }
+
+        const requiredFields = provider.getRequiredFields();
+        const credentials: any = input.credentials ?? {};
+
+        if (!requiredFields.every(field => credentials[field])) {
+            throw new BadRequestException({
+                message: `Missing ${requiredFields.join(', ')} required fields`,
+                code: ERROR_CODES.MISSING_REQUIRED_FIELDS,
+            });
+        }
+        return provider;
+    }
+
+    /**
+     * Everything after the account is known: active check, `onLogin` hook,
+     * tenant membership, guard, MFA, session, tokens and the LOGGED_IN event.
+     * Shared by a normal login, a discovered single-tenant login and a
+     * tenant selection, so all three behave the same.
+     */
+    private async completeLogin(args: {
+        input: NestAuthLoginRequestDto;
+        provider: BaseAuthProvider;
+        user: NestAuthUser;
+        tenantId: string | null;
+        isPlatformAccess: boolean;
+        allowAutoJoin: boolean;
+    }): Promise<AuthResponseDto> {
+        const { input, provider, tenantId: resolvedTenantId, isPlatformAccess, allowAutoJoin } = args;
+        const { guard, tenantId } = input;
+        let user = args.user;
+
+        if (user.isActive === false) {
+            throw new UnauthorizedException({
+                message: 'Your account is suspended, please contact support',
+                code: ERROR_CODES.ACCOUNT_INACTIVE,
+            });
+        }
+
+        const { user: authUser, userAccess, platformAccess } = await this.getUserWithAccess(user.id, resolvedTenantId, isPlatformAccess);
+        // Apply onLogin hook if configured - BEFORE session creation
+        // This allows role sync to be reflected in the session
+        if (this.authConfig.loginHooks?.onLogin) {
+            this.debugLogger.debug('Applying loginHooks.onLogin hook', 'AuthService', { userId: authUser.id });
+            const request = RequestContext.currentRequest();
+            await this.authConfig.loginHooks.onLogin(authUser, input, { userAccess, platformAccess, request, provider });
+        }
+
+
+        if (isPlatformAccess) {
+            if (authUser && !platformAccess) {
+                throw new ForbiddenException({
+                    message: 'Only platform admins can login',
+                    code: ERROR_CODES.ACCESS_DENIED,
+                });
+            }
+        } else {
+            await this.ensureTenantAccess(authUser, resolvedTenantId, allowAutoJoin);
+        }
+
+
+        let isRequiresMfa = false;
+        let isTrusted = false;
+
+        if (!provider.skipMfa) {
+            isRequiresMfa = await this.mfaService.isRequiresMfa(authUser.id);
+        }
+        user.isMfaEnabled = isRequiresMfa;
+
+        if (guard && (platformAccess || userAccess)) {
+            let guardRoles: NestAuthRole[] = [];
+            if (isPlatformAccess) {
+                guardRoles = platformAccess?.roles ?? [];
+            } else {
+                guardRoles = userAccess?.roles ?? [];
+            }
+
+            const isExistsGuard = guardRoles.some(r => r.guard === guard);
+            if (!isExistsGuard) {
+                throw new UnauthorizedException({
+                    message: 'Invalid credentials',
+                    code: ERROR_CODES.INVALID_CREDENTIALS,
+                });
+            }
+        }
+
+        let session = await this.sessionManager.createSessionFromUser(authUser, userAccess, {
+            tenantId: resolvedTenantId,
+            platformAccess: platformAccess,
+            isPlatformAccess: isPlatformAccess ?? false
+        });
+
+        if (isRequiresMfa) {
+            isTrusted = await this.checkTrustedDevice(user);
+
+            if (isTrusted) {
+                isRequiresMfa = false;
+            }
+
+            session = await this.sessionManager.updateSession(session.id, {
+                data: { ...session.data, isMfaEnabled: true, isMfaVerified: isTrusted }
+            });
+        }
+
+        const tokens = await this.generateTokensFromSession(session);
+
+        // Emit login event
+        await this.eventEmitter.emitAsync(
+            NestAuthEvents.LOGGED_IN,
+            new UserLoggedInEvent({
+                user: authUser,
+                userAccess,
+                platformAccess,
+                tenantId,
+                input,
+                provider,
+                session,
+                tokens,
+                isRequiresMfa
+            })
+        );
+
+        return this.generateAuthResponse(authUser, session, tokens, isRequiresMfa);
+    }
+
     /** Best-effort emit of LOGIN_FAILED for the audit trail / lockout monitoring. */
-    private async emitLoginFailed(input: NestAuthLoginRequestDto, error: any): Promise<void> {
+    private async emitLoginFailed(input: NestAuthLoginRequestDto, error: any, checkedTenantIds?: string[]): Promise<void> {
         try {
             const creds: any = input?.credentials ?? {};
             const identifier = creds.email ?? creds.phone ?? creds.identifier ?? undefined;
@@ -495,6 +682,7 @@ export class AuthService {
                     ip: req?.ip ?? req?.headers?.['x-forwarded-for'],
                     userAgent: req?.headers?.['user-agent'],
                     tenantId: input?.tenantId ?? null,
+                    ...(checkedTenantIds ? { checkedTenantIds } : {}),
                     at: new Date(),
                 }),
             );

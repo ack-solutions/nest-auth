@@ -12,7 +12,7 @@ Send `x-access-token-type: header` or `x-access-token-type: cookie` on auth requ
 - **cookie**: login sets http-only `accessToken` and `refreshToken` cookies. Send requests with credentials. Refresh with `POST /auth/refresh-token` and no body.
 - **API key**: `Authorization: ApiKey <publicKey>.<privateKey>`.
 
-A 401 on a protected call means: refresh once, retry once, and only then treat the user as signed out.
+A 401 on a protected call means: refresh once, retry once, and only then treat the user as signed out. The body's `code` says why: `TOKEN_EXPIRED` (refresh; before 2.19.0 this came as `INVALID_TOKEN`), or `SESSION_REVOKED` / `SESSION_EXPIRED` / `SESSION_NOT_FOUND` (the refresh will fail too, so sign in again). Do not key the refresh on one code: refresh on any 401.
 
 ## Endpoints
 
@@ -29,14 +29,15 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `POST /auth/forgot-password` | `{ email? , phone? }` | |
 | `POST /auth/verify-forgot-password-otp` | `{ email? , phone?, code }` | returns `resetToken` |
 | `POST /auth/reset-password` | `{ token, newPassword }` | |
-| `POST /auth/change-password` | `{ currentPassword, newPassword }` | |
+| `POST /auth/change-password` | `{ currentPassword, newPassword }` | keeps this session, signs out the user's other sessions |
 | `POST /auth/send-email-verification`, `POST /auth/verify-email` | `{ code }` on verify | phone: `send-phone-verification`, `verify-phone` |
 | `POST /auth/mfa/challenge` | `{ method }` | send an email/SMS code |
 | `POST /auth/mfa/verify` | `{ otp, method?, trustDevice? }` | completes an MFA login |
 | `POST /auth/mfa/verify-recovery-code` | `{ code }` | |
-| `GET /auth/mfa/status`, `POST /auth/mfa/setup-totp`, `POST /auth/mfa/verify-totp-setup`, `POST /auth/mfa/toggle`, `GET/DELETE /auth/mfa/devices`, `POST /auth/mfa/generate-recovery-code` | | enrolment and management |
+| `GET /auth/mfa/status`, `POST /auth/mfa/setup-totp`, `POST /auth/mfa/verify-totp-setup`, `POST /auth/mfa/toggle`, `GET/DELETE /auth/mfa/devices`, `POST /auth/mfa/generate-recovery-code` | | enrolment and management; toggling MFA or deleting a device signs out the user's other sessions |
 | `POST /auth/switch-tenant` | `{ tenantId }` | SHARED tenancy |
 | `GET /auth/tenants/lookup?slug=` | — | public: slug → `{ id, slug, name }` |
+| `POST /auth/login/select-tenant` | `{ selectionToken, tenantId, rememberMe? }` | finishes a login that returned `requiresTenantSelection` (ISOLATED + `tenant.discoverOnLogin`) |
 | `POST /auth/invite` | `{ email? , phone?, tenantId?, metadata? }` | needs the `users.invite` permission |
 
 Login `credentials` by `providerName`:
@@ -51,6 +52,8 @@ Login `credentials` by `providerName`:
 `createUserIfNotExists` defaults to `false`: a social login for an unknown user is rejected unless it is `true`.
 
 A login response with `isRequiresMfa: true` is not finished: call `mfa/verify` with the same session before using protected routes.
+
+A login response with `requiresTenantSelection: true` has no tokens yet: show its `tenants`, then send `POST /auth/login/select-tenant` with its single-use `selectionToken` and the chosen `tenantId`. Its reply is a normal login reply (MFA included).
 
 ## Errors
 

@@ -35,6 +35,7 @@ import {
     IMfaDevice,
     IToggleMfaRequest,
     ISwitchTenantRequest,
+    ISelectLoginTenantRequest,
     IPasswordlessSendRequest,
     IPasswordlessLoginRequest,
 } from '@ackplus/nest-auth-client';
@@ -62,8 +63,14 @@ export interface AuthContextValue {
     /** Get session data */
     getSessionData: () => Promise<ISessionUserData | null>;
     // Actions - Core Authentication
-    /** Login with credentials */
+    /**
+     * Login with credentials. With the backend's `tenant.discoverOnLogin`, a
+     * login without `tenantId` may return `requiresTenantSelection: true` (no
+     * session yet): show `tenants`, then call {@link selectLoginTenant}.
+     */
     login: (dto: ILoginRequest) => Promise<IAuthResponse>;
+    /** Finish a login that returned `requiresTenantSelection` by choosing one of its tenants. */
+    selectLoginTenant: (dto: ISelectLoginTenantRequest) => Promise<IAuthResponse>;
     /** Sign up a new user */
     signup: (dto: ISignupRequest) => Promise<IAuthResponse>;
     /** Logout the current user */
@@ -155,6 +162,7 @@ const defaultContextValue: AuthContextValue = {
     getSessionData: () => Promise.reject(new Error('AuthProvider not found')),
     // Core auth
     login: () => Promise.reject(new Error('AuthProvider not found')),
+    selectLoginTenant: () => Promise.reject(new Error('AuthProvider not found')),
     signup: () => Promise.reject(new Error('AuthProvider not found')),
     logout: () => Promise.reject(new Error('AuthProvider not found')),
     logoutAll: () => Promise.reject(new Error('AuthProvider not found')),

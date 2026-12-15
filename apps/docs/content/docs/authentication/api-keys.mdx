@@ -90,12 +90,28 @@ The guard then rejects every `ApiKey` credential with `401 API_KEY_AUTH_DISABLED
 ## Key validation flow
 
 1. Guard checks `accessKeys.enabled`, then parses `Authorization: ApiKey <publicKey>.<privateKey>`.
-2. Looks up `nest_auth_access_keys` by `publicKey`; checks `isActive` and `expiresAt`.
-3. Compares the hash of the supplied private key against the stored hash (constant-time).
-4. Checks the owning user is active.
-5. Updates `lastUsedAt` and builds the request's session.
+2. Finds the key by `publicKey` — from the cache when it is warm, otherwise one database read with the owner and their roles; checks `isActive` and `expiresAt`.
+3. Compares the hash of the supplied private key against the stored hash (constant-time). The secret is checked on every request, cached or not.
+4. Checks the owning user is active, from the same user-state cache the JWT path uses.
+5. Updates `lastUsedAt` — at most once per `lastUsedUpdateInterval` — and builds the request's session.
 
 A bad key returns `401 INVALID_API_KEY`.
+
+## Performance
+
+Before 2.19.0 every `ApiKey` request read the key three times with all its relations and wrote `lastUsedAt` once. Now a cold request reads it once and a warm one makes **no database query**:
+
+```ts
+accessKeys: {
+  cache: {
+    enabled: true,       // default: true on Redis, false on database/memory
+    ttlSeconds: 300,     // default: 300 shared, 5 per-process
+  },
+  lastUsedUpdateInterval: '5m', // default; 0 writes on every request
+},
+```
+
+A cached key is dropped when it is deactivated, re-dated or deleted (through `AccessKeyService` or any ORM write), and re-resolved when its owner's roles or memberships change, so revoking a key or a role takes effect on the next request on every instance. `lastUsedAt` is therefore accurate to the interval, not to the request — set `lastUsedUpdateInterval: 0` if you need per-request precision and accept the write.
 
 ## Related
 

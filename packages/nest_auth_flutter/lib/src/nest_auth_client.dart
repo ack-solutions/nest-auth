@@ -30,6 +30,7 @@ class NestAuthClient {
 
   // Endpoint paths (relative to baseUrl; match the backend's auth controller).
   static const _loginPath = '/auth/login';
+  static const _selectLoginTenantPath = '/auth/login/select-tenant';
   static const _signupPath = '/auth/signup';
   static const _logoutPath = '/auth/logout';
   static const _refreshPath = '/auth/refresh-token';
@@ -110,8 +111,30 @@ class NestAuthClient {
   }
 
   /// Convenience email/password login.
-  Future<AuthResponse> loginWithEmail(String email, String password) =>
-      login(credentials: {'email': email, 'password': password});
+  Future<AuthResponse> loginWithEmail(String email, String password,
+          {String? tenantId}) =>
+      login(
+        credentials: {'email': email, 'password': password},
+        tenantId: tenantId,
+      );
+
+  /// Finish a login that returned `requiresTenantSelection` (backend
+  /// `tenant.discoverOnLogin`, ISOLATED mode): pass its `selectionToken` and
+  /// the tenant the member picked from `tenants`. Persists tokens like
+  /// [login]; check `isRequiresMfa` the same way. The token is single use.
+  Future<AuthResponse> selectLoginTenant({
+    required String selectionToken,
+    required String tenantId,
+  }) async {
+    final json = await _send('POST', _selectLoginTenantPath,
+        body: {'selectionToken': selectionToken, 'tenantId': tenantId},
+        auth: false);
+    final auth = AuthResponse.fromJson(json);
+    if (auth.accessToken.isNotEmpty) {
+      await _storeTokens(auth.accessToken, auth.refreshToken);
+    }
+    return auth;
+  }
 
   /// Social login — acquire the provider token natively first.
   ///
@@ -122,6 +145,8 @@ class NestAuthClient {
   ///   returns these only on the first authorization). Preferred over `name`.
   /// - `avatarUrl`: profile-picture URL your app sourced (Apple provides none;
   ///   Google's own picture is used as a fallback when omitted).
+  /// - `tenantId`: the tenant to sign in to. Omit it with the backend's
+  ///   `tenant.discoverOnLogin` to find the tenant by this provider account.
   Future<AuthResponse> socialLogin(
     String providerName,
     String token, {
@@ -131,6 +156,7 @@ class NestAuthClient {
     String? firstName,
     String? lastName,
     String? avatarUrl,
+    String? tenantId,
   }) =>
       login(
         providerName: providerName,
@@ -144,6 +170,7 @@ class NestAuthClient {
           if (avatarUrl != null) 'avatarUrl': avatarUrl,
         },
         createUserIfNotExists: true,
+        tenantId: tenantId,
       );
 
   /// Fetch the current session user (`GET /auth/me`).

@@ -7,6 +7,8 @@ import {
     NestAuthMFAMethodEnum,
     INestAuthTenant,
     INestAuthUserAccess,
+    ILoginTenantOption,
+    ILoginTenantSelectionResponse,
 } from '@ackplus/nest-auth-contracts';
 
 /**
@@ -138,6 +140,60 @@ export class AuthWithTokensResponseDto extends AuthTokensResponseDto implements 
         example: '1234567890',
     })
     trustToken?: string;
+
+    @ApiPropertyOptional({
+        description: 'Set when a login without a tenant (`tenant.discoverOnLogin`) matched several tenants. No session was created and the token fields are absent: show `tenants`, then call POST /auth/login/select-tenant.',
+        example: true,
+    })
+    requiresTenantSelection?: boolean;
+
+    @ApiPropertyOptional({
+        description: 'With `requiresTenantSelection`: the tenants the credentials matched.',
+        type: () => [LoginTenantOptionDto],
+    })
+    tenants?: LoginTenantOptionDto[];
+
+    @ApiPropertyOptional({
+        description: 'With `requiresTenantSelection`: single-use token for POST /auth/login/select-tenant.',
+        example: 'eyJwIjoiZW1haWwifQ.3q2-7w8Jb1lV9YbQm0yX4c3N5R2t7k1HqZ9xP0aBcDe',
+    })
+    selectionToken?: string;
+
+    @ApiPropertyOptional({
+        description: 'With `requiresTenantSelection`: when `selectionToken` expires (ISO 8601).',
+        example: '2026-12-15T10:05:00.000Z',
+    })
+    expiresAt?: string;
+}
+
+/** A tenant offered after a login without a tenant matched several. */
+export class LoginTenantOptionDto implements ILoginTenantOption {
+    @ApiProperty({ example: '123e4567-e89b-12d3-a456-426614174000' })
+    id: string;
+
+    @ApiPropertyOptional({ example: 'acme' })
+    slug?: string;
+
+    @ApiPropertyOptional({ example: 'Acme Inc' })
+    name?: string;
+}
+
+/** `POST /auth/login` response when the member must pick a tenant (`tenant.discoverOnLogin`). */
+export class LoginTenantSelectionResponseDto implements ILoginTenantSelectionResponse {
+    @ApiPropertyOptional({ example: 'Choose a tenant to continue' })
+    message?: string;
+
+    @ApiProperty({ example: true, enum: [true] })
+    requiresTenantSelection: true;
+
+    @ApiProperty({ type: () => [LoginTenantOptionDto] })
+    tenants: LoginTenantOptionDto[];
+
+    @ApiProperty({ example: 'eyJwIjoiZW1haWwifQ.3q2-7w8Jb1lV9YbQm0yX4c3N5R2t7k1HqZ9xP0aBcDe' })
+    selectionToken: string;
+
+    @ApiProperty({ example: '2026-12-15T10:05:00.000Z' })
+    expiresAt: string;
 }
 
 // Alias for backward compatibility

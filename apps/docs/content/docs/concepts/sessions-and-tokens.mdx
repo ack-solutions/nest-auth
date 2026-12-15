@@ -110,6 +110,10 @@ session: {
 
 The cap must be a **positive whole number**. Anything else — unset, `0`, negative, fractional, `NaN`, or a non-number returned by the function — falls back to the default of `10`. There is no way to disable the cap; set it high if you do not want one.
 
+### Concurrent sign-ins
+
+Two sign-ins at the limit used to be able to both pass the check and both create a session, leaving the account over its cap. Since 2.19.0 every sign-in trims again after it creates, keeping the newest sessions by sign-in time, so the account ends at exactly the limit — on one instance or many.
+
 ### Evictions fire `onRevoked`
 
 An evicted session goes through the normal revoke path, so [`session.onRevoked`](/docs/backend/hooks-reference) fires with reason `'evicted'`. Use it to audit or clean up:
@@ -121,6 +125,66 @@ session: {
   },
 },
 ```
+
+## Absolute session lifetime
+
+`refreshTokenValidity` is an **idle** limit: every refresh pushes the session's expiry forward, so an active session can live forever. For a hard ceiling, set `absoluteLifetime`:
+
+```ts
+session: {
+  refreshTokenValidity: '7d',   // idle: unused for 7 days → expired
+  absoluteLifetime: '30d',      // absolute: 30 days after sign-in → expired, however active
+}
+```
+
+The clock starts at sign-in (stored as `session.data.signedInAt`) and survives refresh-token rotation. A refresh never extends the session past it, and once it passes the next request gets `401 SESSION_EXPIRED`. Unset (the default) keeps the old behaviour.
+
+## When sessions end
+
+| Event | Sessions revoked | `onRevoked` reason |
+|---|---|---|
+| Logout | the current one | `'logout'` |
+| Password **changed** by the user | every **other** session — the device that changed it stays signed in (`password.revokeSessionsOnChange`: `'others'` default, `'all'`, `'none'`) | `'password_change'` |
+| Password **reset** (forgot-password flow) | all | `'password_change'` |
+| Password set by an admin in the admin console | all | `'password_change'` |
+| MFA turned on or off, or a TOTP device removed | every **other** session (`mfa.revokeOtherSessionsOnChange: false` to opt out) | `'mfa_change'` |
+| Tenant membership / platform access removed or inactive | sessions pinned to it, on their next request | `'access_revoked'` |
+| Account deactivated or deleted | all | `'user_deactivated'` |
+| Sign-in past `maxSessionsPerUser` | the oldest ones | `'evicted'` |
+
+Each one also emits `NestAuthEvents.SESSION_REVOKED`. Expiry (idle or absolute) emits `NestAuthEvents.SESSION_EXPIRED` with `reason: 'idle' | 'absolute'`.
+
+## What is live on an active session
+
+A session stores a copy of some state at sign-in. This is what the guard re-checks on each request and what stays as it was:
+
+| State | Live or snapshot | When a change takes effect |
+|---|---|---|
+| Account active / deleted | **live** | next request (user-state cache, invalidated on every ORM write) |
+| `mustChangePassword`, email verified | **live** | next request |
+| Roles and permissions (`session.data.roles` / `.permissions`) | **live** (`liveSessionRoles`, default on) | next request, every instance with REDIS; within the TTL on DATABASE |
+| Tenant membership / platform access | **live** | next request: revoked if removed or inactive |
+| API key active / expiry / owner's roles | **live** | next request |
+| Roles inside the **access token** | snapshot | next refresh (`x-nest-auth-roles-changed: 1` says it is stale) |
+| `session.data.user` and fields from `customizeSessionData` | snapshot | next sign-in |
+| `tenantId`, `isPlatformAccess` of the session | fixed | never — sign in again to switch |
+| Session lifetime | `refreshTokenValidity` (idle) and `absoluteLifetime` (from sign-in) | checked every request |
+
+Writes the ORM cannot see (raw SQL, `repository.update()`, another app) are the exception to every "next request" above: call `NestAuthCacheService.invalidateUser()` / `invalidateAuthz()` after them.
+
+## What a client sees
+
+Every `401` from the guard carries a code, so a client can tell "refresh now" from "sign in again":
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `TOKEN_EXPIRED` | The access token is past its `exp`. | Refresh. (Before 2.19.0 this was reported as `INVALID_TOKEN`.) |
+| `INVALID_TOKEN` | Forged, malformed, or the wrong type of token. | Sign in again. |
+| `SESSION_REVOKED` | The session was signed out — logout, password or MFA change, removed membership, admin action. | Sign in again. |
+| `SESSION_EXPIRED` | The session passed its idle or absolute lifetime. | Sign in again. |
+| `SESSION_NOT_FOUND` | No such session, and nothing recorded about how it ended. | Sign in again. |
+
+The JS, React and Flutter clients already refresh on any `401` and sign out when the refresh fails, so they need no change. A revocation is remembered for one access-token lifetime, which is as long as a token for that session can still be presented.
 
 ## Where to look in the code
 

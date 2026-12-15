@@ -94,6 +94,8 @@ export class IntegrationKeys {
 
 Callers send `Authorization: ApiKey <publicKey>.<privateKey>`. `@Auth()` routes accept it; the request acts as the key's user, with that user's roles and tenant. If the app does not issue keys, switch the feature off with `accessKeys: { enabled: false }`.
 
+A known key is served from the auth-state cache (`accessKeys.cache`, default on with Redis), so a warm `ApiKey` request makes no database query; the secret is still checked every time. Deactivating, re-dating or deleting a key, or changing its owner's roles, takes effect on the next request. `lastUsedAt` is written at most every `accessKeys.lastUsedUpdateInterval` (default `'5m'`; `0` for every request).
+
 ## Audit
 
 Two ways, use either or both:

@@ -85,18 +85,51 @@ class NestAuthController extends ChangeNotifier {
       });
 
   /// Log in with a provider (default `email`).
-  Future<void> login({
+  ///
+  /// Returns the backend's [AuthResponse]. When it has
+  /// `requiresTenantSelection` (backend `tenant.discoverOnLogin`), the member
+  /// is not signed in yet: show `tenants`, then call [selectLoginTenant].
+  /// When it has `isRequiresMfa`, finish MFA on [client], then [refreshUser].
+  Future<AuthResponse> login({
     String providerName = 'email',
     required Map<String, dynamic> credentials,
+    String? tenantId,
   }) =>
-      _run(() async {
-        await client.login(providerName: providerName, credentials: credentials);
-        await _loadUser(notify: false);
+      _runWith(() async {
+        final res = await client.login(
+          providerName: providerName,
+          credentials: credentials,
+          tenantId: tenantId,
+        );
+        if (!res.requiresTenantSelection && !res.isRequiresMfa) {
+          await _loadUser(notify: false);
+        }
+        return res;
       });
 
   /// Convenience email/password login.
-  Future<void> loginWithEmail(String email, String password) =>
-      login(credentials: {'email': email, 'password': password});
+  Future<AuthResponse> loginWithEmail(String email, String password,
+          {String? tenantId}) =>
+      login(
+        credentials: {'email': email, 'password': password},
+        tenantId: tenantId,
+      );
+
+  /// Finish a login that returned `requiresTenantSelection`.
+  Future<AuthResponse> selectLoginTenant({
+    required String selectionToken,
+    required String tenantId,
+  }) =>
+      _runWith(() async {
+        final res = await client.selectLoginTenant(
+          selectionToken: selectionToken,
+          tenantId: tenantId,
+        );
+        if (!res.isRequiresMfa) {
+          await _loadUser(notify: false);
+        }
+        return res;
+      });
 
   /// Log out and transition to [AuthStatus.unauthenticated].
   Future<void> logout() => _run(() async {
@@ -118,12 +151,14 @@ class NestAuthController extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action) => _runWith(action);
+
+  Future<T> _runWith<T>(Future<T> Function() action) async {
     _busy = true;
     _lastError = null;
     notifyListeners();
     try {
-      await action();
+      return await action();
     } catch (e) {
       _lastError = e;
       rethrow;

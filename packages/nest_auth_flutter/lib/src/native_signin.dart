@@ -19,8 +19,9 @@ extension NativeSignIn on NestAuthClient {
     /// final auth = await account!.authentication;
     /// await client.signInWithGoogleIdToken(auth.idToken!);
     /// ```
-    Future<AuthResponse> signInWithGoogleIdToken(String idToken) =>
-        socialLogin('google', idToken, type: 'idToken');
+    Future<AuthResponse> signInWithGoogleIdToken(String idToken,
+            {String? tenantId}) =>
+        socialLogin('google', idToken, type: 'idToken', tenantId: tenantId);
 
     /// Exchange an Apple **identityToken** (from `sign_in_with_apple`) for a
     /// session. Apple returns the name only on the first sign-in — pass
@@ -43,6 +44,7 @@ extension NativeSignIn on NestAuthClient {
         String? givenName,
         String? familyName,
         String? nonce,
+        String? tenantId,
     }) {
         final parts = [givenName, familyName]
             .where((p) => p != null && p.isNotEmpty)
@@ -57,6 +59,7 @@ extension NativeSignIn on NestAuthClient {
             name: name,
             firstName: (givenName != null && givenName.isNotEmpty) ? givenName : null,
             lastName: (familyName != null && familyName.isNotEmpty) ? familyName : null,
+            tenantId: tenantId,
         );
     }
 }

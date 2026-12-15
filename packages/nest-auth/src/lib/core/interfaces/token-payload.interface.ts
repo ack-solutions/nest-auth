@@ -30,6 +30,11 @@ export interface SessionDataPayload {
     permissions: string[];
     tenantId?: string;
     isPlatformAccess?: boolean;
+    /**
+     * When the user signed in (ms since epoch). Carried across refresh and
+     * rotation; `session.absoluteLifetime` counts from here.
+     */
+    signedInAt?: number;
     /** Allow custom fields to be added */
     [key: string]: any;
 }

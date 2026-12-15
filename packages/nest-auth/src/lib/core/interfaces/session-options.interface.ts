@@ -40,7 +40,13 @@ export type SessionRevokeReason =
     | 'admin'
     | 'security'
     | 'password_change'
-    | 'evicted';
+    | 'evicted'
+    /** MFA was turned on/off or a factor removed (`mfa.revokeOtherSessionsOnChange`). */
+    | 'mfa_change'
+    /** The tenant membership or platform access the session was scoped to is gone or inactive. */
+    | 'access_revoked'
+    /** The account was deactivated or deleted. */
+    | 'user_deactivated';
 
 export enum SessionStorageType {
     REDIS = 'redis',
@@ -286,6 +292,15 @@ export interface SessionOptions {
      */
     maxSessionsPerUser?: number | MaxSessionsResolver;
     slidingExpiration?: boolean; // Whether to extend session on activity (default: false)
+
+    /**
+     * Hard cap on a session's life, counted from sign-in, however active it
+     * stays. Refreshes and sliding expiry extend a session only up to this
+     * limit; past it the guard and `/auth/refresh-token` answer
+     * `401 SESSION_EXPIRED` and the user signs in again. An `ms` string
+     * (`'30d'`) or milliseconds. Default: no cap (only `refreshTokenValidity`).
+     */
+    absoluteLifetime?: number | string;
 
     /**
      * Allow one client to be logged into MULTIPLE accounts at once and switch

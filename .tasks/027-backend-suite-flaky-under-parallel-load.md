@@ -21,6 +21,8 @@ Observed across consecutive runs of the same commit:
 
 Totals stay at ~350 passed / 1 failed out of 352.
 
+Seen again on 2026-12-15 (400 tests): the failure now also shows as an unexpected **`404`** on a route that exists (`mfa-security-hardening`, `global-guard-public`, `user-state-cache`, `live-sessions-cross-instance` in different runs), each passing alone. A 404 from a known route suggests the request reached another file's server on a reused ephemeral port rather than a slow test.
+
 ## Where
 
 - `packages/nest-auth/vitest.config.ts` (pool/concurrency settings) and `packages/nest-auth/test/helpers/boot-test-app.ts` — each integration file boots a full Nest app with its own sqljs or Postgres connection.

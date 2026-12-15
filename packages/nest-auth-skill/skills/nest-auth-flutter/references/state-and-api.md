@@ -86,6 +86,33 @@ Future<void> tenantLogin(NestAuthController auth, String tenantId, String email,
 
 Resolve a tenant from a slug with the public endpoint `GET /auth/tenants/lookup?slug=...` (see `rest-api.md`).
 
+ISOLATED backend with `tenant.discoverOnLogin`: skip the tenant step. Log in without `tenantId`; when several tenants match, the response lists them and the member picks one:
+
+```dart
+import 'package:nest_auth_flutter/nest_auth_flutter.dart';
+
+Future<void> discoveringLogin(
+  NestAuthController auth,
+  String email,
+  String password,
+  Future<String> Function(List<LoginTenantOption> tenants) pickTenant,
+) async {
+  var res = await auth.loginWithEmail(email, password);
+  if (res.requiresTenantSelection) {
+    final tenantId = await pickTenant(res.tenants);
+    res = await auth.selectLoginTenant(
+      selectionToken: res.selectionToken!,
+      tenantId: tenantId,
+    );
+  }
+  if (res.isRequiresMfa) {
+    // show the MFA step (see mfa.md)
+  }
+}
+```
+
+The selection token is single use and short-lived; on `TENANT_SELECTION_INVALID` return to the sign-in form. `socialLogin`, `signInWithGoogleIdToken` and `signInWithAppleCredential` take an optional `tenantId` and work the same way without it.
+
 ## Errors
 
 Failed calls throw `NestAuthException` with `statusCode`, `message`, `code` and `body`. Branch on `code`, show `message`. The controller also keeps the last failure in `auth.lastError` and rethrows.

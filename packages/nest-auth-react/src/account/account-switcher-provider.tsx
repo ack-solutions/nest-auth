@@ -32,6 +32,7 @@ import React, { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
     AccountManager,
     CookieAccountManager,
+    AccountMfaRequiredError,
     type AccountManagerConfig,
     type IAccountSwitcher,
 } from '@ackplus/nest-auth-client';
@@ -84,6 +85,21 @@ export function AccountSwitcherProvider({ manager: managerProp, config, children
             addAccount: (dto, options) => manager.addAccount(dto, options),
             completeMfa: async (error, verifyDto, options) => {
                 await error.client.verify2fa(verifyDto);
+                return manager.commitAccount(error.client, options?.meta);
+            },
+            completeTenantSelection: async (error, tenantId, options) => {
+                const selectionToken = error.response.selectionToken;
+                if (!selectionToken) {
+                    throw new Error('completeTenantSelection: the error carries no selectionToken.');
+                }
+                const res = await error.client.selectLoginTenant({ selectionToken, tenantId });
+                if (res?.isRequiresMfa) {
+                    throw new AccountMfaRequiredError(
+                        'Login requires MFA. Complete it with completeMfa(error, { otp, method }).',
+                        error.client,
+                        res,
+                    );
+                }
                 return manager.commitAccount(error.client, options?.meta);
             },
             switchAccount: (accountId) => manager.switchAccount(accountId),

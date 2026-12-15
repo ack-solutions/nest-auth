@@ -38,6 +38,7 @@ export class TypeORMSessionRepository extends BaseSessionRepository {
         // This ensures consistent behavior with Memory and Redis stores
         if (this.isExpired(session)) {
             await this.delete(sessionId);
+            await this.noteExpired(session);
             return null;
         }
 

@@ -41,10 +41,23 @@ export interface AuthProviderUser {
 
 export type LinkUserWith = 'email' | 'phone';
 
+/**
+ * How a provider takes part in `tenant.discoverOnLogin` (ISOLATED-mode login
+ * without a tenant id):
+ * - `'password'`: credentials carry an identifier plus a password; every
+ *   tenant account for the identifier is checked against the password.
+ * - `'subject'`: `validate()` proves an external account id (OAuth `sub`);
+ *   every tenant account already linked to it matches.
+ * - `false`: not supported; the login still needs a tenant id.
+ */
+export type TenantDiscoveryMode = 'password' | 'subject' | false;
+
 
 export abstract class BaseAuthProvider {
     abstract providerName: string;
     skipMfa = false;
+    /** See {@link TenantDiscoveryMode}. Off unless a provider opts in. */
+    readonly tenantDiscovery: TenantDiscoveryMode = false;
 
     /** Explicit override set by a consumer (or a custom provider) via `enabled = x`. */
     private explicitEnabled?: boolean;
@@ -179,13 +192,24 @@ export abstract class BaseAuthProvider {
      * lookup and the by-providerId lookup in separate, honestly-named methods is
      * deliberate — `findIdentityByUserId` always means "by our user id".
      */
-    async findLinkedIdentity(validated: AuthProviderUser): Promise<NestAuthIdentity | null> {
+    async findLinkedIdentity(validated: AuthProviderUser, _tenantId?: string | null): Promise<NestAuthIdentity | null> {
+        // First-party providers already validated inside the tenant, so the
+        // user id is tenant-specific; `_tenantId` is for providers that resolve
+        // by an external subject (see SocialAuthProvider).
         return this.findIdentityByUserId(validated.userId);
     }
 
     abstract validate(credentials: NestAuthLoginRequestDto['credentials'], tenantId?: string): Promise<AuthProviderUser | null>;
 
     abstract getRequiredFields(): string[];
+
+    /**
+     * `tenantDiscovery: 'password'` only: the identity `providerId` values this
+     * login's identifier may be stored under (e.g. normalized and raw email).
+     */
+    discoveryProviderIds(_credentials: any): string[] {
+        return [];
+    }
 
 
     linkUserWith(): LinkUserWith {

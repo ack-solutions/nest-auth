@@ -45,7 +45,7 @@ Backs the password endpoints. All four methods take their request DTO and read t
 
 | Method | Purpose |
 |---|---|
-| `changePassword(input)` | Authenticated change; `input: NestAuthChangePasswordRequestDto` (`currentPassword`, `newPassword`). Clears `mustChangePassword` and revokes all sessions |
+| `changePassword(input)` | Authenticated change; `input: NestAuthChangePasswordRequestDto` (`currentPassword`, `newPassword`). Clears `mustChangePassword` and signs out the user's **other** sessions, keeping the current one (`password.revokeSessionsOnChange`: `'others'` default, `'all'`, `'none'`) |
 | `forgotPassword(input)` | Start a reset; `input: NestAuthForgotPasswordRequestDto` (`email`/`phone`, `tenantId?`). Emits `PasswordResetRequestedEvent` |
 | `verifyForgotPasswordOtp(input)` | Verify the reset OTP and mint a reset token; `input: NestAuthVerifyForgotPasswordOtpRequestDto` |
 | `resetPasswordWithToken(input)` | Complete the reset; `input: NestAuthResetPasswordWithTokenRequestDto` (`token`, `newPassword`) |
@@ -271,6 +271,8 @@ export class ComplianceService {
 |---|---|
 | `invalidateUser(userId)` | Drops that account's entry and emits `NestAuthEvents.USER_STATE_INVALIDATED`. |
 | `invalidateUsers(userIds)` | The same for a batch. |
+| `invalidateAuthz(userId)` | Makes every session of that user re-resolve its roles and permissions on its next request, on every instance. Call it after changing memberships or role assignments outside the ORM. Emits `NestAuthEvents.AUTHZ_CHANGED`. *(2.19.0)* |
+| `invalidateAllAuthz()` | The same for everyone — after changing role definitions or role permissions outside the ORM. *(2.19.0)* |
 | `enabled` | Whether user-state caching is active for this configuration. |
 | `distributed` | `true` when the cache is shared across instances (Redis), `false` when per process. |
 | `ttlSeconds` | How long an entry may live before it is re-read regardless. |

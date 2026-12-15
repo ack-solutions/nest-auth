@@ -350,6 +350,22 @@ export interface IAccessKeyOptions {
      * and `AccessKeyService.createAccessKey` refuses to mint new keys.
      */
     enabled?: boolean;
+
+    /**
+     * Cache each resolved key (its hash, owner and grants) so a warm API-key
+     * request costs no database query. Defaults follow
+     * `session.userStateCache`: ON with the Redis session store (shared by
+     * every instance), OFF otherwise. A key revoke, expiry change or delete,
+     * and any change to the owner's roles or memberships, drops the entry.
+     */
+    cache?: { enabled?: boolean; ttlSeconds?: number };
+
+    /**
+     * Write `lastUsedAt` at most this often per key (`'5m'`-style string or
+     * milliseconds). Each API-key request used to write the row. Default `'5m'`;
+     * `0` writes on every request.
+     */
+    lastUsedUpdateInterval?: number | string;
 }
 
 export interface IAuthorizationHooks {
@@ -379,8 +395,21 @@ export interface IAuthorizationHooks {
      * `guards.afterAuth` (which runs after the refresh) or set this to `false`.
      * A failed read keeps the sign-in copy — it never breaks authentication.
      *
-     * Multi-instance note: the cache is per process, so a change propagates
-     * within `ttl` on each instance independently.
+     * Every write that changes a user's access (role assigned or removed,
+     * membership status, platform access) and every role or permission edit
+     * moves a version marker in the auth-state cache. A session's cached
+     * grants are used only while those markers are unchanged, so a change
+     * reaches the next request at once. With the Redis session store the
+     * markers are shared, so every instance sees the change on its very next
+     * request; with the database/memory store they are per process.
+     *
+     * `ttl` is the backstop for writes the ORM cannot see (raw SQL, bulk
+     * `UPDATE`s, another app): default 300s with Redis, 30s otherwise. Call
+     * `NestAuthCacheService.invalidateAuthz(userId)` after such writes.
+     *
+     * A session pinned to a tenant whose membership is no longer ACTIVE (or a
+     * platform session whose platform access is gone) is revoked: its next
+     * request answers `401 SESSION_REVOKED`.
      */
     liveSessionRoles?: boolean | { ttl?: string | number };
 }
@@ -771,6 +800,18 @@ export interface IAuthModuleOptions {
          * unchanged.
          */
         policy?: IPasswordPolicyOptions;
+        /**
+         * What a signed-in password change does to the user's sessions.
+         * - `'others'` (default): sign out every OTHER session; the one that
+         *   changed the password stays signed in.
+         * - `'all'`: sign out every session, including the current one
+         *   (the behaviour before 2.19.0).
+         * - `'none'`: leave every session signed in.
+         *
+         * A forgotten-password reset and an admin-set password always sign
+         * out every session.
+         */
+        revokeSessionsOnChange?: 'others' | 'all' | 'none';
     };
 
     /**

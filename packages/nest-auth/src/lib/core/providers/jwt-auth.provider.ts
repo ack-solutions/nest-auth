@@ -76,7 +76,11 @@ export class JwtAuthProvider extends BaseAuthProvider {
      * column would throw `invalid input syntax for type uuid` on Postgres, so we
      * resolve by `providerId` instead — consistent with `handleSocialLogin`.
      */
-    override async findLinkedIdentity(validated: AuthProviderUser): Promise<NestAuthIdentity | null> {
-        return this.findIdentity(validated.userId);
+    override async findLinkedIdentity(validated: AuthProviderUser, tenantId?: string | null): Promise<NestAuthIdentity | null> {
+        // Tenant-scoped for the same reason as SocialAuthProvider.
+        return this.findIdentity(validated.userId, tenantId ?? undefined);
     }
+
+    /** The external subject identifies the account, so discovery can match it. */
+    override readonly tenantDiscovery = 'subject' as const;
 }

@@ -203,6 +203,7 @@ With it off, the console hides the platform controls and its user endpoints answ
 
 - **Last-admin guard** — deleting the final remaining admin is refused (`409 ADMIN_LAST_REMAINING`). It would otherwise lock everyone out, since the management API is session-guarded and secret-key bootstrap is already closed.
 - **Revoke on password change** — changing an admin's password (dashboard update or the reset flow) bumps its token version, invalidating that admin's outstanding session cookies.
+- **Setting an app user's password signs them out** (2.19.0) — when an admin sets a password from the Users screen, every session the user had is revoked (`401 SESSION_REVOKED`, reason `'password_change'`). It used to leave them signed in with the old credentials' sessions.
 - **Password floor** — admin passwords are held to a minimum of 8 characters through *every* path (even a direct service call), independent of any global `ValidationPipe`. The admin controllers also apply their own scoped `ValidationPipe`, so the DTO complexity rules and mass-assignment stripping hold regardless of the consumer's pipe.
 
 ### CSRF

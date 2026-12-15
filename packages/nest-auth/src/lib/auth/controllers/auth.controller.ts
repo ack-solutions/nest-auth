@@ -4,7 +4,7 @@ import { NestAuthVerify2faRequestDto } from '../dto/requests/verify-2fa.request.
 import { NestAuthVerifyRecoveryCodeRequestDto } from '../dto/requests/verify-recovery-code.request.dto';
 import { NestAuthRefreshTokenRequestDto } from '../dto/requests/refresh-token.request.dto';
 import { Request, Response } from 'express';
-import { ApiResponse, ApiOperation, ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiResponse, ApiOperation, ApiTags, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
 import { AuthWithTokensResponseDto, UserResponseDto, Verify2faWithTokensResponseDto } from '../dto/responses/auth.response.dto';
 import { AuthCookieResponseDto } from '../dto/responses/auth-cookie.response.dto';
 import { NestAuthSignupRequestDto } from '../dto/requests/signup.request.dto';
@@ -20,6 +20,8 @@ import {
     NestAuthMfaCodeSentResponseDto
 } from '../dto/responses/auth-messages.response.dto';
 import { NestAuthLoginRequestDto } from '../dto/requests/login.request.dto';
+import { NestAuthSelectLoginTenantRequestDto } from '../dto/requests/select-login-tenant.request.dto';
+import { LoginTenantDiscoveryService } from '../services/login-tenant-discovery.service';
 import { RequestContext } from '../../request-context/request-context';
 import { MessageResponseDto, SkipMfa, Public, NestAuthPermissions, SkipMustChangePassword, SkipEmailVerification, ApiValidationError, ApiUnauthorized, ApiConflictError } from '../../core';
 import { InviteService } from '../services/invite.service';
@@ -70,6 +72,7 @@ export class AuthController {
         private readonly tenantService: TenantService,
         private readonly inviteService: InviteService,
         private readonly csrfService: CsrfService,
+        private readonly tenantDiscovery: LoginTenantDiscoveryService,
     ) { }
 
     // Helper methods for response handling are now handled by TokenResponseInterceptor
@@ -162,6 +165,25 @@ export class AuthController {
     @UseInterceptors(TokenResponseInterceptor)
     async login(@Body() input: NestAuthLoginRequestDto): Promise<AuthWithTokensResponseDto> {
         const response = await this.authService.login(input);
+        return {
+            ...response,
+            message: response.requiresTenantSelection ? 'Choose a tenant to continue' : 'Login successful',
+        };
+    }
+
+    @ApiOperation({
+        summary: 'Login — finish by choosing a tenant',
+        description: 'With `tenant.discoverOnLogin` (ISOLATED mode), a login without a `tenantId` that matched several tenants returns `{ requiresTenantSelection, tenants, selectionToken }` instead of a session. Send the token back with one of the listed tenant ids to sign in to that tenant. The token is single use and short-lived. The response is the same as a login\'s (MFA challenge included).',
+    })
+    @ApiBody({ type: NestAuthSelectLoginTenantRequestDto })
+    @ApiResponse({ status: 200, type: AuthWithTokensResponseDto })
+    @HttpCode(200)
+    @Public()
+    @Post('login/select-tenant')
+    @RateLimit('login')
+    @UseInterceptors(TokenResponseInterceptor)
+    async selectLoginTenant(@Body() input: NestAuthSelectLoginTenantRequestDto): Promise<AuthWithTokensResponseDto> {
+        const response = await this.authService.selectLoginTenant(input);
         return {
             ...response,
             message: 'Login successful',
@@ -475,6 +497,7 @@ export class AuthController {
             tenants: {
                 enabled: config.tenant?.enabled,
                 mode: config.tenant?.mode ?? TenantModeEnum.ISOLATED,
+                discoverOnLogin: this.tenantDiscovery.options() !== null,
             },
             // Opt-in capability flag so clients enable their account switcher
             // only when the backend intends to support multiple concurrent logins.

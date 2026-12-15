@@ -23,7 +23,8 @@ export const session: Partial<IAuthModuleOptions> = {
     accessTokenType: 'cookie',
     accessTokenValidity: '15m',          // default '1h'
     refreshTokenValidity: '30d',         // default '30d'
-    maxSessionsPerUser: 10,              // default 10
+    maxSessionsPerUser: 10,              // default 10; holds under concurrent sign-ins
+    absoluteLifetime: '30d',             // optional hard cap from sign-in; refresh cannot extend it
     cookieOptions: { secure: process.env.NODE_ENV === 'production', sameSite: 'lax' },
     storageType: SessionStorageType.DATABASE, // default. REDIS needs `redisUrl` + ioredis
   },
@@ -112,7 +113,28 @@ Every invalidation emits `NestAuthEvents.USER_STATE_INVALIDATED` with `{ userId 
 
 A "your devices" screen: there is no built-in endpoint for listing sessions. Add a small controller in the app that uses `SessionManagerService` (`getUserSessions(userId)`, `revokeSession(id)`, `revokeOtherSessions(userId, currentSessionId)`).
 
-Deactivating a user revokes their sessions. Role and permission changes reach signed-in users within 30 seconds (`authorization.liveSessionRoles`).
+Deactivating a user revokes their sessions. Role, permission and membership changes reach signed-in users on their next request, on every instance (`authorization.liveSessionRoles`: shared version markers in the auth-state cache). A session pinned to a tenant whose membership is removed or inactive is revoked (`401 SESSION_REVOKED`).
+
+### When sessions end (2.19.0)
+
+| Event | Revoked | `onRevoked` reason |
+|---|---|---|
+| Password changed by the user | other sessions (`password.revokeSessionsOnChange`: `'others'` default, `'all'`, `'none'`) | `'password_change'` |
+| Password reset, or set in the admin console | all | `'password_change'` |
+| MFA on/off, TOTP device removed | other sessions (`mfa.revokeOtherSessionsOnChange: false` to opt out) | `'mfa_change'` |
+| Tenant / platform access removed or inactive | sessions pinned to it | `'access_revoked'` |
+| Account deactivated or deleted | all | `'user_deactivated'` |
+| Past `maxSessionsPerUser` | the oldest | `'evicted'` |
+
+Every revocation emits `NestAuthEvents.SESSION_REVOKED` `{ sessionId, userId, reason }`; expiry emits `NestAuthEvents.SESSION_EXPIRED` `{ sessionId, userId, reason: 'idle' | 'absolute' }`.
+
+### 401 codes from the guard
+
+- `TOKEN_EXPIRED`: access token past `exp`, refresh. (Before 2.19.0 this was `INVALID_TOKEN`.)
+- `INVALID_TOKEN`: forged, malformed or wrong token type, sign in again.
+- `SESSION_REVOKED` (body has `reason`), `SESSION_EXPIRED`, `SESSION_NOT_FOUND`: sign in again.
+
+The bundled clients refresh on any 401 and sign out when the refresh fails, so they need no special handling. A response carries `x-nest-auth-roles-changed: 1` when the access token's roles are older than the session's live roles; refresh to get a matching token.
 
 ## Multiple accounts on one device
 

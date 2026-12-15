@@ -36,6 +36,8 @@ export interface GoogleSigninLike {
 export async function signInWithGoogle(
     client: AuthClient,
     googleSignin: GoogleSigninLike,
+    /** `tenantId`: the tenant to sign in to (omit with the backend's `tenant.discoverOnLogin`). */
+    options?: { tenantId?: string },
 ): Promise<IAuthResponse> {
     await googleSignin.hasPlayServices?.();
     const result = (await googleSignin.signIn()) as any;
@@ -47,7 +49,10 @@ export async function signInWithGoogle(
             'Google Sign-In returned no idToken. Configure the native SDK with your webClientId/serverClientId.',
         );
     }
-    return client.socialLogin('google', idToken, { type: 'idToken' });
+    return client.socialLogin('google', idToken, {
+        type: 'idToken',
+        ...(options?.tenantId ? { tenantId: options.tenantId } : {}),
+    });
 }
 
 /** The subset of `expo-apple-authentication` / `@invertase/react-native-apple-authentication` used here. */
@@ -72,7 +77,7 @@ export interface AppleAuthLike {
 export async function signInWithApple(
     client: AuthClient,
     appleAuth: AppleAuthLike,
-    options?: { nonce?: string },
+    options?: { nonce?: string; tenantId?: string },
 ): Promise<IAuthResponse> {
     const requestedScopes = appleAuth.AppleAuthenticationScope
         ? [appleAuth.AppleAuthenticationScope.FULL_NAME, appleAuth.AppleAuthenticationScope.EMAIL]
@@ -101,5 +106,6 @@ export async function signInWithApple(
         name,
         firstName,
         lastName,
+        ...(options?.tenantId ? { tenantId: options.tenantId } : {}),
     });
 }

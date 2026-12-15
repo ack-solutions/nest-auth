@@ -28,6 +28,9 @@ export interface RedisSessionStoreOptions {
  */
 @Injectable()
 export class RedisSessionStore extends BaseSessionRepository implements OnModuleDestroy {
+    /** How long an expired session's record outlives `expiresAt`. */
+    static readonly EXPIRED_GRACE_SECONDS = 300;
+
     private readonly keyPrefix: string;
     private readonly userSessionsPrefix: string;
     private readonly defaultTtlSeconds?: number;
@@ -142,7 +145,11 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
         if (expiresAt instanceof Date) {
             const ttl = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
             if (ttl > 0) {
-                return ttl;
+                // Keep the record a few minutes past expiresAt. Reads already
+                // treat it as expired (isExpired), but while it exists the
+                // guard can answer SESSION_EXPIRED (and fire the event) instead
+                // of SESSION_NOT_FOUND — the same answer the database store gives.
+                return ttl + RedisSessionStore.EXPIRED_GRACE_SECONDS;
             }
         }
         if (typeof this.defaultTtlSeconds === 'number' && this.defaultTtlSeconds > 0) {
@@ -203,6 +210,10 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
         const ttlSeconds = this.getTtlSeconds(session.expiresAt);
         if (ttlSeconds) {
             pipeline.expire(sessionKey, ttlSeconds);
+            // The user's session-id set lives as long as their newest session,
+            // so an account that stops signing in leaves nothing behind. (Ids
+            // of sessions that expired earlier are pruned on every read.)
+            pipeline.expire(userSessionsKey, ttlSeconds);
         }
 
         const results = await pipeline.exec();
@@ -233,6 +244,7 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
 
             if (this.isExpired(session)) {
                 await this.delete(sessionId);
+                await this.noteExpired(session);
                 return null;
             }
 
@@ -354,11 +366,18 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
 
     async delete(sessionId: string): Promise<void> {
         try {
-            const session = await this.findById(sessionId);
-            if (!session) return;
-
             const sessionKey = this.getSessionKey(sessionId);
-            const userSessionsKey = this.getUserSessionsKey(session.userId);
+            // Read the owner straight from the hash. Going through findById()
+            // recursed forever on an expired session (findById deletes expired
+            // sessions by calling delete()), and skipped removing it from the
+            // user's set.
+            const userId = await this.redis.hget(sessionKey, 'userId');
+            if (!userId) {
+                await this.redis.del(sessionKey);
+                return;
+            }
+
+            const userSessionsKey = this.getUserSessionsKey(userId);
 
             await this.redis.del(sessionKey);
             await this.redis.srem(userSessionsKey, sessionId);

@@ -3,20 +3,26 @@
   "version": "2.18.0",
   "description": "NestJS authentication for REST APIs",
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/cjs/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.js"
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "clean": "rm -rf dist tsconfig.build.tsbuildinfo",
     "watch": "pnpm -C ../.. exec tsc -p packages/nest-auth-client/tsconfig.build.json -w",
-    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "build": "pnpm clean && tsc -p tsconfig.build.json && node ../../scripts/fix-esm-extensions.mjs dist && tsc -p tsconfig.cjs.json && node ../../scripts/fix-esm-extensions.mjs dist/cjs --cjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

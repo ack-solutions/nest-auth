@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.19.0
+
+- **Added tenant selection at sign-in** (backend `tenant.discoverOnLogin`, ISOLATED mode):
+  `AuthResponse.requiresTenantSelection`, `tenants` (`List<LoginTenantOption>`),
+  `selectionToken` and `selectionExpiresAt`; finish with
+  `NestAuthClient.selectLoginTenant(selectionToken:, tenantId:)` or
+  `NestAuthController.selectLoginTenant`.
+- **Added** an optional `tenantId` on `loginWithEmail`, `socialLogin`,
+  `signInWithGoogleIdToken` and `signInWithAppleCredential`.
+- **Changed:** `NestAuthController.login` / `loginWithEmail` now return the
+  `AuthResponse` and load the user only once the login is complete. They used to load
+  it while an MFA challenge was still pending.
+- Server-side behaviour to know about (no SDK change needed — the client already
+  refreshes on any `401` and signs out when the refresh fails): an expired access
+  token now answers `TOKEN_EXPIRED` instead of `INVALID_TOKEN`; a signed-out session
+  answers `SESSION_REVOKED`; changing the password keeps this device signed in and
+  signs out the others; MFA changes sign out other devices.
+
+## 2.10.2 – 2.18.0
+
+- No Flutter SDK changes — lockstep releases with `@ackplus/nest-auth`. See the
+  [changelog](https://ack-solutions.github.io/nest-auth/docs/changelog) for the
+  backend and JS changes in each.
+
 ## 2.10.1
 
 - No Flutter SDK changes — lockstep release with the refresh-token-401 fix (`@ackplus/nest-auth` 2.10.1).

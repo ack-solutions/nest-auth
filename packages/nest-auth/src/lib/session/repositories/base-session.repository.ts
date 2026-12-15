@@ -30,6 +30,21 @@ export abstract class BaseSessionRepository implements SessionStore {
     }
 
     /**
+     * Called (by SessionManagerService) when a read finds a session past its
+     * expiry and deletes it, so the expiry can be remembered and announced.
+     */
+    onExpired?: (session: NestAuthSession) => void | Promise<void>;
+
+    /** Report a lazily-expired session. Never throws. */
+    protected async noteExpired(session: NestAuthSession): Promise<void> {
+        try {
+            await this.onExpired?.(session);
+        } catch {
+            /* reporting must not break the read */
+        }
+    }
+
+    /**
      * Helper: Calculate expiration date from duration string
      */
     protected calculateExpiresAt(duration: string | number): Date {

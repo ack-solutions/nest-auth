@@ -33,6 +33,13 @@ export interface MFAOptions {
 
     // Whether users can enable/disable MFA
     allowUserToggle?: boolean;
+    /**
+     * Sign out the user's OTHER sessions when MFA is turned on or off or a
+     * TOTP device is removed, so a device signed in under the old factor set
+     * must sign in again. The session that made the change stays. Default
+     * `true`.
+     */
+    revokeOtherSessionsOnChange?: boolean;
 
     // Whether users can choose their MFA methods
     allowMethodSelection?: boolean;

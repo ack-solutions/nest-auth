@@ -4,10 +4,14 @@ import {
     DataSource,
     EntitySubscriberInterface,
     InsertEvent,
+    QueryRunner,
     RemoveEvent,
     SoftRemoveEvent,
+    TransactionCommitEvent,
     UpdateEvent,
 } from 'typeorm';
+
+const PENDING_USERS = Symbol('nestAuthUserStatePending');
 import { NestAuthUser } from '../entities/user.entity';
 import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
 
@@ -65,20 +69,33 @@ export class NestAuthUserCacheSubscriber
      * concurrent request between the delete and the insert. Cheap to be safe.
      */
     async afterInsert(event: InsertEvent<NestAuthUser>): Promise<void> {
-        await this.invalidate(event.entity?.id);
+        await this.invalidate(event.entity?.id, event.queryRunner);
     }
 
     async afterUpdate(event: UpdateEvent<NestAuthUser>): Promise<void> {
         const id = (event.entity as NestAuthUser | undefined)?.id ?? event.databaseEntity?.id;
-        await this.invalidate(id);
+        await this.invalidate(id, event.queryRunner);
     }
 
     async afterRemove(event: RemoveEvent<NestAuthUser>): Promise<void> {
-        await this.invalidate(event.entity?.id ?? (event.entityId as string) ?? event.databaseEntity?.id);
+        await this.invalidate(event.entity?.id ?? (event.entityId as string) ?? event.databaseEntity?.id, event.queryRunner);
     }
 
     async afterSoftRemove(event: SoftRemoveEvent<NestAuthUser>): Promise<void> {
-        await this.invalidate(event.entity?.id ?? (event.entityId as string) ?? event.databaseEntity?.id);
+        await this.invalidate(event.entity?.id ?? (event.entityId as string) ?? event.databaseEntity?.id, event.queryRunner);
+    }
+
+    /**
+     * Invalidate AGAIN once the transaction commits: between the write and
+     * the commit, a concurrent request could have read the old row and cached
+     * it; the post-commit delete removes that copy.
+     */
+    async afterTransactionCommit(event: TransactionCommitEvent): Promise<void> {
+        const data = event.queryRunner?.data as any;
+        const pending = data?.[PENDING_USERS] as Set<string> | undefined;
+        if (!pending) return;
+        delete data[PENDING_USERS];
+        for (const id of pending) await this.invalidate(id);
     }
 
     /**
@@ -86,8 +103,12 @@ export class NestAuthUserCacheSubscriber
      * cache delete degrades to staleness bounded by the TTL; throwing here
      * would roll back a legitimate user update.
      */
-    private async invalidate(userId?: string): Promise<void> {
+    private async invalidate(userId?: string, queryRunner?: QueryRunner): Promise<void> {
         if (!userId) return;
+        if (queryRunner?.isTransactionActive) {
+            const data = (queryRunner.data ??= {}) as any;
+            ((data[PENDING_USERS] ??= new Set<string>()) as Set<string>).add(userId);
+        }
         try {
             await this.cacheService.invalidateUser(userId);
         } catch (error) {

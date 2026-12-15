@@ -20,6 +20,11 @@ export interface LoginFailedEventPayload {
     userAgent?: string;
     /** Tenant context, if any. */
     tenantId?: string | null;
+    /**
+     * `tenant.discoverOnLogin` only: every tenant whose account this attempt
+     * was checked against (the login named no tenant).
+     */
+    checkedTenantIds?: string[];
     at: Date;
 }
 

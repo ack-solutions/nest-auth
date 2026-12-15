@@ -28,6 +28,8 @@ import { CoreModule } from '../core/core.module';
 import { SessionModule } from '../session/session.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { RoleModule } from '../role/role.module';
+import { LoginTenantDiscoveryService } from './services/login-tenant-discovery.service';
+import { NestAuthUserAccess } from '../user/entities/user-access.entity';
 import { PermissionModule } from '../permission';
 
 @Module({
@@ -42,6 +44,7 @@ import { PermissionModule } from '../permission';
             NestAuthIdentity,
             NestAuthTrustedDevice,
             NestAuthBlockedEmailDomain,
+            NestAuthUserAccess,
         ]),
         forwardRef(() => CoreModule),
         forwardRef(() => UserModule),
@@ -52,6 +55,7 @@ import { PermissionModule } from '../permission';
     ],
     providers: [
         AuthService,
+        LoginTenantDiscoveryService,
         MfaService,
         NestAuthAuthGuard,
         TokenResponseInterceptor,

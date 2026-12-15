@@ -11,6 +11,7 @@ import { NestAuthUserAccess } from './entities/user-access.entity';
 import { NestAuthPlatformAccess } from './entities/platform-access.entity';
 import { SessionModule } from '../session/session.module';
 import { NestAuthUserCacheSubscriber } from './subscribers/user-cache.subscriber';
+import { NestAuthAuthzCacheSubscriber } from './subscribers/authz-cache.subscriber';
 
 @Module({
     imports: [
@@ -26,6 +27,9 @@ import { NestAuthUserCacheSubscriber } from './subscribers/user-cache.subscriber
         // Keeps the guard's cached user state honest: every ORM write to
         // NestAuthUser drops that account's entry.
         NestAuthUserCacheSubscriber,
+        // Moves the authz version markers on role / membership / permission
+        // writes, so live sessions pick the change up on their next request.
+        NestAuthAuthzCacheSubscriber,
     ],
     exports: [
         UserService,

@@ -16,7 +16,7 @@
 import { ILoginRequest } from '@ackplus/nest-auth-contracts';
 import { AuthClientConfig, DEFAULT_ENDPOINTS, GetAuthHeadersOptions } from '../types/config.types';
 import { AuthClient } from '../client/auth-client';
-import { AccountMfaRequiredError } from './account-manager';
+import { AccountMfaRequiredError, AccountTenantSelectionRequiredError } from './account-manager';
 import type { AccountSnapshot, AccountMeta, AddAccountOptions, IAccountSwitcher } from './account-manager';
 import {
     attachToAxios,
@@ -113,6 +113,13 @@ export class CookieAccountManager implements IAccountSwitcher {
      */
     async addAccount(dto: ILoginRequest, options?: AddAccountOptions): Promise<AccountSnapshot> {
         const res = await this.client.login(dto);
+        if (res?.requiresTenantSelection) {
+            throw new AccountTenantSelectionRequiredError(
+                'Login matched several tenants. Call selectLoginTenant on the returned client, then commitAccount(client).',
+                this.client,
+                res,
+            );
+        }
         if ((res as any)?.isRequiresMfa) {
             throw new AccountMfaRequiredError(
                 'Login requires MFA. Complete it on the returned client (verify2fa), then call commitAccount(client).',

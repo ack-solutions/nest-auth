@@ -36,6 +36,7 @@ import {
     ISessionUserData,
     ILoginRequest,
     IClientConfig,
+    ISelectLoginTenantRequest,
 } from '@ackplus/nest-auth-contracts';
 import {
     AuthClientConfig,
@@ -469,6 +470,45 @@ export class AuthClient {
         if (!response.ok) {
             throw this.handleError(response);
         }
+
+        // `tenant.discoverOnLogin`: the credentials matched several tenants.
+        // No session exists yet — hand the choice to the app, store nothing.
+        if (response.data?.requiresTenantSelection) {
+            this.log('debug', 'login: tenant selection required');
+            return response.data;
+        }
+
+        return this.applyLoginResponse(response.data);
+    }
+
+    /**
+     * Finish a login that returned `requiresTenantSelection: true`
+     * (`tenant.discoverOnLogin`, ISOLATED mode): pass the response's
+     * `selectionToken` and the tenant the member picked. Resolves like
+     * `login()` — check `isRequiresMfa` the same way. The token is single use.
+     *
+     * @example
+     * ```ts
+     * const res = await authClient.login({ providerName: 'email', credentials: { email, password } });
+     * if (res.requiresTenantSelection) {
+     *   const tenantId = await askUser(res.tenants!); // your picker
+     *   await authClient.selectLoginTenant({ selectionToken: res.selectionToken!, tenantId });
+     * }
+     * ```
+     */
+    async selectLoginTenant(dto: ISelectLoginTenantRequest, options?: RequestOptions): Promise<IAuthResponse> {
+        const endpoint = this.getEndpoint('selectLoginTenant');
+        const response = await this.request<IAuthResponse>('POST', endpoint, dto, { ...options, skipRefresh: true });
+
+        if (!response.ok) {
+            throw this.handleError(response);
+        }
+        return this.applyLoginResponse(response.data);
+    }
+
+    /** Store what a successful login/selection returned (MFA-aware). */
+    private async applyLoginResponse(data: IAuthResponse): Promise<IAuthResponse> {
+        const response = { data };
 
         // Check if MFA is required
         if (response.data.isRequiresMfa) {

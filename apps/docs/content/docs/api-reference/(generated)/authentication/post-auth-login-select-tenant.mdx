@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/login/select-tenant'
+description: 'With `tenant.discoverOnLogin` (ISOLATED mode), a login without a `tenantId` that matched several tenants returns `{ requiresTenantSelection, tenants, selectionToken }` instead of a session. Send th...'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Login — finish by choosing a tenant
+
+<EndpointDocs method="post" path="/auth/login/select-tenant" />

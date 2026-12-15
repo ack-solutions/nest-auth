@@ -1,4 +1,4 @@
-import { BaseAuthProvider, type AuthProviderUser } from './base-auth.provider';
+import { BaseAuthProvider, type AuthProviderUser, type TenantDiscoveryMode } from './base-auth.provider';
 import { NestAuthIdentity } from '../../user/entities/identity.entity';
 
 /**
@@ -29,10 +29,22 @@ import { NestAuthIdentity } from '../../user/entities/identity.entity';
  * so they inherit the correct lookup for free.
  */
 export abstract class SocialAuthProvider extends BaseAuthProvider {
-    override async findLinkedIdentity(validated: AuthProviderUser): Promise<NestAuthIdentity | null> {
+    /**
+     * `tenant.discoverOnLogin`: the provider's account id (`sub`) identifies the
+     * account, so a login without a tenant finds every tenant where this
+     * provider account is already linked.
+     */
+    override readonly tenantDiscovery: TenantDiscoveryMode = 'subject';
+
+    override async findLinkedIdentity(validated: AuthProviderUser, tenantId?: string | null): Promise<NestAuthIdentity | null> {
         // `validated.userId` is the external subject (OAuth `sub` / account id),
         // stored as `auth_identity.providerId` — resolve by that, never by the
         // uuid `userId` column.
-        return this.findIdentity(validated.userId);
+        //
+        // Scope by tenant: in ISOLATED mode one Google account can be linked to
+        // a separate user in each tenant. An unscoped lookup returns whichever
+        // row comes first, so a login to tenant B could resolve tenant A's user
+        // (and, with createUserIfNotExists, add that user to tenant B).
+        return this.findIdentity(validated.userId, tenantId ?? undefined);
     }
 }

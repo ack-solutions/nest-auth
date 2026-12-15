@@ -110,6 +110,7 @@ session?: {
     ttlSeconds?: number;                       // default: 300 shared, 5 per-process
   };
   slidingExpiration?: boolean;                 // default: false
+  absoluteLifetime?: number | string;          // default: none — hard cap counted from sign-in, refresh cannot extend it
   refreshTokenReuse?: {                        // a replayed (already-rotated) refresh token
     revokeSession?: boolean;                   // default: true — end the session on reuse
     graceSeconds?: number;                     // default: 0 — accept one retry with the token just replaced
@@ -142,6 +143,7 @@ mfa?: {
   allowMethodSelection?: boolean;
   trustedDeviceDuration?: string | number;     // default: '7d'
   trustDeviceStorageName?: string;             // default: 'nest_auth_device_trust'
+  revokeOtherSessionsOnChange?: boolean;       // default: true — MFA on/off or a device removed signs out other sessions
 };
 ```
 
@@ -153,6 +155,11 @@ See [Multi-Tenancy](/docs/concepts/multi-tenancy).
 tenant?: {
   enabled?: boolean;
   mode?: TenantModeEnum;
+  discoverOnLogin?: boolean | {                 // ISOLATED only, default: false — sign in without a tenantId
+    enabled?: boolean;
+    maxTenants?: number;                        // default: 10
+    selectionTokenTtl?: number | string;        // default: '5m'
+  };
 };
 defaultTenantOptions?: IDefaultTenantOptions;
 platformAccess?: {
@@ -168,6 +175,22 @@ roleGuards?: string[];                              // default: ['web']
 authorization?: {
   resolveRoles?:       (user) => Promise<string[]>;
   resolvePermissions?: (user, roles) => Promise<string[]>;
+  liveSessionRoles?: boolean | { ttl?: number | string }; // default: true — see hooks reference
+};
+```
+
+### API keys
+
+See [API Keys](/docs/authentication/api-keys).
+
+```ts
+accessKeys?: {
+  enabled?: boolean;                                // default: true
+  cache?: {                                         // serve a known key without a database read
+    enabled?: boolean;                              // default: true on Redis, false on database/memory
+    ttlSeconds?: number;                            // default: 300 shared, 5 per-process
+  };
+  lastUsedUpdateInterval?: number | string;         // default: '5m' — at most one lastUsedAt write per key per interval
 };
 ```
 
@@ -179,6 +202,7 @@ password?: {
   hash?:   (password) => Promise<string>;
   verify?: (password, hash) => Promise<boolean>;
   argon2?: { memoryCost; timeCost; parallelism };
+  revokeSessionsOnChange?: 'others' | 'all' | 'none'; // default: 'others' — the device that changed it stays signed in
 };
 
 otp?: {

@@ -24,10 +24,15 @@ import { getRolePermissionNames, mapRoleToSessionSnapshot } from './role-mapper.
 export interface ResolvedSessionAuthz {
     roles: Partial<NestAuthRole>[];
     permissions: string[];
+    /**
+     * True when the ACTIVE access row the session is scoped to exists (the
+     * tenant membership, the tenant-less access, or the platform access).
+     */
+    hasAccess?: boolean;
 }
 
 /** Map access-row roles into the exact shape createSessionFromUser stores. */
-function toSessionAuthz(roles: NestAuthRole[]): ResolvedSessionAuthz {
+function toSessionAuthz(roles: NestAuthRole[], hasAccess = true): ResolvedSessionAuthz {
     const permissions = new Set<string>();
     for (const role of roles) {
         for (const name of getRolePermissionNames(role)) {
@@ -37,6 +42,7 @@ function toSessionAuthz(roles: NestAuthRole[]): ResolvedSessionAuthz {
     return {
         roles: roles.map((role) => mapRoleToSessionSnapshot(role)),
         permissions: Array.from(permissions),
+        hasAccess,
     };
 }
 
@@ -60,7 +66,7 @@ export async function resolveSessionAuthz(
             where: { userId, isActive: true },
             relations: AUTHZ_RELATIONS,
         });
-        return toSessionAuthz(platformAccess?.roles ?? []);
+        return toSessionAuthz(platformAccess?.roles ?? [], !!platformAccess);
     }
 
     const userAccess = await NestAuthUserAccess.findOne({
@@ -71,7 +77,7 @@ export async function resolveSessionAuthz(
         },
         relations: AUTHZ_RELATIONS,
     });
-    return toSessionAuthz(userAccess?.roles ?? []);
+    return toSessionAuthz(userAccess?.roles ?? [], !!userAccess);
 }
 
 /**

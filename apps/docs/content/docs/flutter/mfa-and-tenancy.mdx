@@ -81,6 +81,21 @@ Future<AuthResponse> switchTenant(String tenantId)
 
 > Several other methods also accept a `tenantId` to scope a single call — including [`login`](/docs/flutter/auth#log-in-with-email--password), [`signup`](/docs/flutter/auth#sign-up), `passwordlessSend`, `passwordlessLogin`, `verifyForgotPasswordOtp`, `verifyEmail`, and `verifyPhone`. Use `switchTenant` when you want to change the tenant for the whole session.
 
+## Sign in without naming the tenant
+
+With an ISOLATED backend that has `tenant.discoverOnLogin` on, log in without a `tenantId`. When the credentials match several tenants, the response has `requiresTenantSelection`, the matched `tenants` and a single-use `selectionToken`, and nothing is stored yet:
+
+```dart
+var res = await auth.loginWithEmail('a@b.com', 'super-secret');
+if (res.requiresTenantSelection) {
+  final tenant = await showTenantPicker(res.tenants); // your UI: id, slug, name
+  res = await auth.selectLoginTenant(selectionToken: res.selectionToken!, tenantId: tenant.id);
+}
+if (res.isRequiresMfa) { /* MFA step above */ }
+```
+
+`NestAuthController.login` / `loginWithEmail` now return the `AuthResponse` and only load the user once the login is complete (not while MFA or a tenant choice is pending). `socialLogin`, `signInWithGoogleIdToken` and `signInWithAppleCredential` take an optional `tenantId`. See [signing in without naming the tenant](/docs/recipes/tenant-login-isolated#sign-in-without-naming-the-tenant).
+
 ## Related
 
 - [MFA](/docs/concepts/mfa) · [Multi-tenancy](/docs/concepts/multi-tenancy) — the concepts these Flutter APIs map to.

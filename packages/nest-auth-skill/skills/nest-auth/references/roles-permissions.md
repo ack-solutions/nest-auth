@@ -84,7 +84,8 @@ The session user (`GET /auth/me`) carries `roles` and `permissions`. UI checks a
 
 ## Notes
 
-- Changes to roles or a role's permissions reach signed-in users within 30s; no re-login needed.
+- Changes to roles, a role's permissions or a membership reach signed-in users on their next request, on every instance; no re-login needed. Writes the ORM cannot see (`repository.update()`, raw SQL) need `NestAuthCacheService.invalidateAuthz(userId)` or `invalidateAllAuthz()`; each emits `NestAuthEvents.AUTHZ_CHANGED`.
 - Several role namespaces (for example separate `admin` and `web` role sets): list them in `roleGuards: ['web', 'admin']`, pass the guard to `createRole`, and to `NestAuthRoles(roles, 'admin')`.
-- `authorization.liveSessionRoles`: `true` (default, 30s), `{ ttl }`, or `false` to freeze roles at sign-in.
+- `authorization.liveSessionRoles`: `true` (default), `{ ttl }` (backstop for unseen writes; default 300s with Redis, 30s otherwise), or `false` to freeze roles at sign-in.
+- A tenant-pinned session whose membership is removed or set inactive is revoked (`401 SESSION_REVOKED`, reason `'access_revoked'`).
 - Cross-tenant super-admins use `platformAccess`, not a tenant role. See `advanced.md`.

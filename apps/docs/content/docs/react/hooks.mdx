@@ -14,7 +14,7 @@ const {
   status, sessionData, session, error,
   isLoading, isAuthenticated, isLoadingSessionData,
   client,
-  login, signup, logout, logoutAll, refresh,
+  login, selectLoginTenant, signup, logout, logoutAll, refresh,
   forgotPassword, resetPassword, changePassword,
   verifyEmail, sendEmailVerification,
   verifyPhone, sendPhoneVerification,
@@ -30,6 +30,8 @@ const {
 ```
 
 Every action is an async wrapper around the underlying client method that updates context state on success/failure. Use it when you need both state *and* actions in one component.
+
+`login` leaves the user signed out when its response has `isRequiresMfa` or `requiresTenantSelection` (backend `tenant.discoverOnLogin`); for the second, show `res.tenants` and call `selectLoginTenant({ selectionToken: res.selectionToken!, tenantId })`. In `useAccountSwitcher()`, `completeTenantSelection(error, tenantId)` finishes an `addAccount` that threw `AccountTenantSelectionRequiredError`.
 
 ## `useUser(): ISessionUserData | null`
 

@@ -51,7 +51,38 @@ export function useTenantLogin(baseUrl: string) {
 
 Also pass `tenantId` to `passwordlessSend`, `passwordlessLogin` and `verifyForgotPasswordOtp`.
 
-Ways to know the tenant before login — pick what suits the product: a subdomain per tenant (read the slug from `window.location.hostname`), a "workspace" field on the login form, a path segment, or an email-first step backed by the app's own endpoint.
+Ways to know the tenant before login — pick what suits the product: a subdomain per tenant (read the slug from `window.location.hostname`), a "workspace" field on the login form, a path segment, an email-first step backed by the app's own endpoint, or no tenant step at all when the backend has `tenant.discoverOnLogin` (below).
+
+## ISOLATED without a tenant step (`tenant.discoverOnLogin`)
+
+Only when the backend turned it on (`useClientConfig()` → `tenants.discoverOnLogin`). Log in with email + password (or `socialLogin`) and no `tenantId`; if several tenants match, show a picker:
+
+```tsx
+import { useState } from 'react';
+import { useNestAuth } from '@ackplus/nest-auth-react';
+import type { ILoginTenantOption } from '@ackplus/nest-auth-client';
+
+export function useDiscoveringLogin() {
+  const { login, selectLoginTenant } = useNestAuth();
+  const [choice, setChoice] = useState<{ token: string; tenants: ILoginTenantOption[] } | null>(null);
+
+  return {
+    choice, // render a picker when set
+    signIn: async (email: string, password: string) => {
+      const res = await login({ providerName: 'email', credentials: { email, password } });
+      if (res.requiresTenantSelection) setChoice({ token: res.selectionToken!, tenants: res.tenants ?? [] });
+      return res; // also check res.isRequiresMfa as usual
+    },
+    pick: async (tenantId: string) => {
+      const res = await selectLoginTenant({ selectionToken: choice!.token, tenantId });
+      setChoice(null);
+      return res; // isRequiresMfa → MFA screen
+    },
+  };
+}
+```
+
+The token is single use and expires (default 5 minutes): on `TENANT_SELECTION_INVALID`, go back to the sign-in form. With the account switcher, `addAccount` throws `AccountTenantSelectionRequiredError`; finish with `completeTenantSelection(error, tenantId)` from `useAccountSwitcher()`.
 
 ## Notes
 

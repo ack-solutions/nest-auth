@@ -132,7 +132,15 @@ export class PasswordService {
             user.mustChangePassword = false; // a successful change clears the force-change flag
             await this.userRepository.save(user);
 
-            await this.sessionManager.revokeAllUserSessions(user.id);
+            // Default: sign out every OTHER device; the one that changed the
+            // password stays signed in (password.revokeSessionsOnChange).
+            const mode = this.authConfigService.getConfig().password?.revokeSessionsOnChange ?? 'others';
+            const currentSessionId = RequestContext.currentSession()?.id;
+            if (mode === 'all' || (mode === 'others' && !currentSessionId)) {
+                await this.sessionManager.revokeAllUserSessions(user.id, 'password_change');
+            } else if (mode === 'others') {
+                await this.sessionManager.revokeOtherSessions(user.id, currentSessionId!, 'password_change');
+            }
 
 
             await this.eventEmitter.emitAsync(
@@ -362,7 +370,7 @@ export class PasswordService {
 
             // Invalidate all existing sessions after a password reset — account
             // recovery must log out any attacker holding a live session.
-            await this.sessionManager.revokeAllUserSessions(user.id);
+            await this.sessionManager.revokeAllUserSessions(user.id, 'password_change');
 
             await this.eventEmitter.emitAsync(
                 NestAuthEvents.PASSWORD_RESET,

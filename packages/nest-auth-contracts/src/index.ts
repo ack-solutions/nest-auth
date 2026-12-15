@@ -36,6 +36,9 @@ export type {
     INestAuthSession,
     INestAuthAccessKey,
     INestAuthOTP,
+    ILoginTenantOption,
+    ILoginTenantSelectionResponse,
+    ISelectLoginTenantRequest,
 } from './auth';
 
 // MFA (from mfa.ts) — all types
@@ -103,6 +106,7 @@ export type {
     ISsoConfig,
     IUiConfig,
     INestAuthTenantOptions,
+    INestAuthTenantDiscoveryOptions,
     IClientConfig,
 } from './config';
 

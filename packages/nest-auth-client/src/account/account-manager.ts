@@ -217,6 +217,25 @@ export class AccountMfaRequiredError extends Error {
     }
 }
 
+/**
+ * Thrown by `addAccount()` when a login without a tenant matched several
+ * tenants (`tenant.discoverOnLogin`). Show `response.tenants`, then call
+ * `client.selectLoginTenant({ selectionToken: response.selectionToken, tenantId })`
+ * on the carried client and `commitAccount(client)` (or finish MFA first if
+ * that response has `isRequiresMfa`).
+ */
+export class AccountTenantSelectionRequiredError extends Error {
+    constructor(
+        message: string,
+        /** The pending client — call `selectLoginTenant` on it. */
+        public readonly client: AuthClient,
+        public readonly response: IAuthResponse,
+    ) {
+        super(message);
+        this.name = 'AccountTenantSelectionRequiredError';
+    }
+}
+
 export class AccountManager implements IAccountSwitcher {
     private readonly storageFactory: (ns: string) => StorageAdapter;
     private readonly baseNs: string;
@@ -293,6 +312,13 @@ export class AccountManager implements IAccountSwitcher {
         const { meta, ...reqOpts } = options ?? {};
         const client = this.createPendingClient();
         const res = await client.login(dto, reqOpts);
+        if (res?.requiresTenantSelection) {
+            throw new AccountTenantSelectionRequiredError(
+                'Login matched several tenants. Call selectLoginTenant on the returned client, then commitAccount(client).',
+                client,
+                res,
+            );
+        }
         if ((res as any)?.isRequiresMfa) {
             throw new AccountMfaRequiredError(
                 'Login requires MFA. Complete it on the returned client (verify2fa), then call commitAccount(client).',

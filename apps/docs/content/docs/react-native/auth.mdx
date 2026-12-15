@@ -221,6 +221,8 @@ await changePassword({
 });
 ```
 
+The device that changes the password stays signed in; every other session of the user is signed out and gets `401 SESSION_REVOKED` on its next request (since 2.19.0 — set `password.revokeSessionsOnChange` on the server to `'all'` or `'none'` to change that).
+
 ## Email verification
 
 Send a verification code, then confirm it:

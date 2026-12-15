@@ -102,6 +102,19 @@ if (cfg.google?.enabled) { /* show Google button with cfg.google.clientId */ }
 if (cfg.multipleAccounts?.enabled) { /* show switcher */ }
 ```
 
+### `selectLoginTenant(dto, options?) => Promise<IAuthResponse>`
+
+ISOLATED mode with the backend's `tenant.discoverOnLogin`: a `login()` without `tenantId` that matched several tenants returns `requiresTenantSelection: true`, `tenants` and a single-use `selectionToken`, and stores nothing. Pass the token and the chosen tenant here; the result is handled exactly like `login()` (check `isRequiresMfa`).
+
+```ts
+const res = await auth.login({ providerName: 'email', credentials: { email, password } });
+if (res.requiresTenantSelection) {
+  await auth.selectLoginTenant({ selectionToken: res.selectionToken!, tenantId: chosen.id });
+}
+```
+
+`AccountManager.addAccount()` throws `AccountTenantSelectionRequiredError` in that case: call `error.client.selectLoginTenant(...)`, then `commitAccount(error.client)`. See [signing in without naming the tenant](/docs/recipes/tenant-login-isolated#sign-in-without-naming-the-tenant).
+
 ### `switchTenant(dto, options?) => Promise<IAuthResponse>`
 
 Swap the active tenant. Returns a fresh session bound to the new tenant.
@@ -117,7 +130,7 @@ await auth.switchTenant({ tenantId: 'tenant-acme' });
 | `forgotPassword(dto)` | Initiate reset (server emits event with code) |
 | `verifyForgotPasswordOtp(dto)` | Trade the code for a `resetToken` |
 | `resetPassword(dto)` | Final reset using the token |
-| `changePassword(dto)` | Authenticated change with old password |
+| `changePassword(dto)` | Authenticated change with old password. This session stays signed in; the user's other sessions are signed out (2.19.0) |
 
 ## Email & phone verification
 

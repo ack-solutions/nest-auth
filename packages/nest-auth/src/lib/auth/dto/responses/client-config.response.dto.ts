@@ -128,6 +128,12 @@ export class TenantsConfigDto implements ITenantsConfig {
     @ApiProperty({ example: TenantModeEnum.ISOLATED, enum: TenantModeEnum })
     mode: TenantModeEnum;
 
+    @ApiPropertyOptional({
+        example: false,
+        description: 'True when an ISOLATED-mode login may omit `tenantId` (`tenant.discoverOnLogin`); the login form can then ask for email and password only.',
+    })
+    discoverOnLogin?: boolean;
+
     @ApiPropertyOptional({ type: [TenantOptionDto] })
     options?: TenantOptionDto[];
 }

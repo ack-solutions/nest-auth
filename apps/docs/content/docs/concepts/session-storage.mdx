@@ -144,6 +144,13 @@ export class ComplianceService {
 
 The TTL is a **backstop for those cases, not the mechanism** — it bounds how long a missed invalidation can hurt you. Lower it if you write user state outside the ORM and cannot call `invalidateUser()`.
 
+### Roles, permissions and API keys
+
+The same cache holds two more things, invalidated the same way and with the same store-dependent defaults:
+
+- **A session's resolved roles and permissions**, checked against shared version markers so a role change reaches every instance on the next request. See [`authorization.liveSessionRoles`](/docs/backend/hooks-reference#authorizationlivesessionroles-boolean---ttl-).
+- **A resolved API key** (`accessKeys.cache`), so an `ApiKey` request also costs no database query when warm. See [API Keys](/docs/authentication/api-keys).
+
 > **Never cached.** Two things always go to their source: an account that does not exist (so a deleted user is refused immediately, never from a stale entry), and the session itself — that is always a session-store read, which is why a store outage still fails closed.
 
 Set `userStateCache: { enabled: false }` to restore the pre-2.18.0 behaviour of reading the user row on every request.
@@ -183,10 +190,12 @@ Use it for tests and local dev. **Never in production**, even single-instance �
 | User logs out | Their session row/key is deleted |
 | User logs out of all devices | All their session rows/keys are deleted |
 | Refresh token expires | Next refresh attempt errors; client logs out |
-| `maxSessionsPerUser` exceeded | Oldest session evicted on next login |
-| Password reset / change | All sessions for the user are revoked |
+| `maxSessionsPerUser` exceeded | Oldest sessions evicted on login, down to exactly the limit |
+| Password change | Every other session is revoked (configurable — see [When sessions end](/docs/concepts/sessions-and-tokens#when-sessions-end)) |
+| Password reset | All sessions for the user are revoked |
+| MFA turned on/off, device removed | Every other session is revoked |
 
-For DB-backed sessions on long retention, run a periodic cleanup of expired rows — Redis handles this automatically via key TTL.
+For DB-backed sessions on long retention, run a periodic cleanup of expired rows — Redis handles this automatically via key TTL. (A Redis session key is kept for 5 minutes past its expiry so the next request can answer `SESSION_EXPIRED` rather than `SESSION_NOT_FOUND`; it is already treated as expired. The per-user index of session ids now expires with the user's newest session, so an account that stops signing in leaves nothing behind.)
 
 ## Custom store
 

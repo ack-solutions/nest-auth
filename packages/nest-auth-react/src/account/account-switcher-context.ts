@@ -12,6 +12,7 @@ import type {
     AccountMeta,
     AddAccountOptions,
     AccountMfaRequiredError,
+    AccountTenantSelectionRequiredError,
     ILoginRequest,
     IVerify2faRequest,
 } from '@ackplus/nest-auth-client';
@@ -29,7 +30,9 @@ export interface AccountSwitcherContextValue {
      * Log into a NEW account without disturbing the others, and make it active.
      * Pass `{ meta: { tenantName, label } }` to name the account in the switcher.
      * Throws `AccountMfaRequiredError` when the login needs MFA — catch it and
-     * call {@link completeMfa}.
+     * call {@link completeMfa}. Throws `AccountTenantSelectionRequiredError`
+     * when a login without a tenant matched several — call
+     * {@link completeTenantSelection}.
      */
     addAccount: (dto: ILoginRequest, options?: AddAccountOptions) => Promise<AccountSnapshot>;
     /**
@@ -44,6 +47,18 @@ export interface AccountSwitcherContextValue {
     completeMfa: (
         error: AccountMfaRequiredError,
         verifyDto: IVerify2faRequest,
+        options?: AddAccountOptions,
+    ) => Promise<AccountSnapshot>;
+    /**
+     * Finish an `addAccount` that matched several tenants (backend
+     * `tenant.discoverOnLogin`): pass the caught
+     * {@link AccountTenantSelectionRequiredError} and the tenant the member
+     * picked from `error.response.tenants`. If that tenant needs MFA, this
+     * throws `AccountMfaRequiredError` — finish with {@link completeMfa}.
+     */
+    completeTenantSelection: (
+        error: AccountTenantSelectionRequiredError,
+        tenantId: string,
         options?: AddAccountOptions,
     ) => Promise<AccountSnapshot>;
     /** Repoint the active account (pure client-side — no server call). */

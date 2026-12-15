@@ -477,6 +477,7 @@ export class MfaService {
         if (!result.affected) {
             throw new NotFoundException('MFA device not found');
         }
+        await this.eventEmitter.emitAsync(NestAuthEvents.MFA_DEVICE_REMOVED, { userId, deviceId });
     }
 
     private getRecoveryCodeSecret(): string {

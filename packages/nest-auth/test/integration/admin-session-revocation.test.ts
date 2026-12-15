@@ -48,3 +48,34 @@ describe('admin console — revocable sessions (#19)', () => {
     expect(after.status).toBe(401);
   });
 });
+
+describe('admin console — setting a user password ends their sessions (issue #13 p5)', () => {
+  let handle: TestAppHandle;
+  beforeEach(async () => {
+    handle = await bootTestApp({ nestAuth: { adminConsole: { enabled: true, secretKey: SECRET } } as any });
+  });
+  afterEach(async () => { await handle.close(); });
+
+  it("the user's existing tokens stop working once an admin sets a new password", async () => {
+    const adminEmail = 'pw-admin@test.local';
+    await request(handle.httpServer).post('/auth/admin/signup').send({ email: adminEmail, password: PW, secretKey: SECRET });
+    const adminLogin = await request(handle.httpServer).post('/auth/admin/login').send({ email: adminEmail, password: PW });
+    const cookie = cookieOf(adminLogin);
+
+    const signup = await request(handle.httpServer).post('/auth/signup').send({ email: 'pw-victim@test.local', password: 'Victim!Pass1' });
+    expect(signup.status).toBeLessThan(300);
+    const token = signup.body.accessToken ?? signup.body.tokens?.accessToken;
+    const userId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).sub;
+    expect((await request(handle.httpServer).get('/auth/me').set('Authorization', `Bearer ${token}`)).status).toBe(200);
+
+    const set = await request(handle.httpServer)
+      .patch(`/auth/admin/api/users/${userId}`)
+      .set('Cookie', cookie)
+      .send({ password: 'Brand!NewPass2' });
+    expect(set.status, JSON.stringify(set.body)).toBeLessThan(300);
+
+    const after = await request(handle.httpServer).get('/auth/me').set('Authorization', `Bearer ${token}`);
+    expect(after.status).toBe(401);
+    expect(after.body.code).toBe('SESSION_REVOKED');
+  });
+});

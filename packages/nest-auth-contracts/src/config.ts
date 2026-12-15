@@ -89,6 +89,29 @@ export interface INestAuthTenantOptions {
     enabled?: boolean;
     /** When enabled, use ISOLATED (one tenant per user) or SHARED (multiple tenants per user). Default: ISOLATED. */
     mode?: TenantModeEnum;
+    /**
+     * ISOLATED mode only. Let `POST /auth/login` run WITHOUT a `tenantId`: the
+     * backend finds the tenants the sign-in belongs to (by password for
+     * `email` / `phone`, by the provider's account id for social providers) and
+     * either signs in directly (one match) or returns
+     * `{ requiresTenantSelection, tenants, selectionToken }` (several matches).
+     * `true` uses the defaults. Default: off.
+     */
+    discoverOnLogin?: boolean | INestAuthTenantDiscoveryOptions;
+}
+
+export interface INestAuthTenantDiscoveryOptions {
+    /** Default: true when the object form is used. */
+    enabled?: boolean;
+    /**
+     * The most tenant accounts checked for one sign-in. Each password check
+     * costs one password hash, so this bounds the work (and response time) of a
+     * single request. Accounts beyond the limit are not found by discovery; they
+     * can still sign in by naming the tenant. Default: 10.
+     */
+    maxTenants?: number;
+    /** How long a `selectionToken` stays valid (`'5m'`, or milliseconds). Default: `'5m'`. */
+    selectionTokenTtl?: string | number;
 }
 
 export enum TenantModeEnum {
@@ -99,6 +122,8 @@ export enum TenantModeEnum {
 export interface ITenantsConfig {
     enabled?: boolean;
     mode: TenantModeEnum;
+    /** True when the backend accepts an ISOLATED-mode login without a `tenantId` (see `tenant.discoverOnLogin`). */
+    discoverOnLogin?: boolean;
     options?: ITenantOption[];
 }
 
