@@ -247,11 +247,16 @@ describe.skipIf(!DOCKER_AVAILABLE)('issue #13 p1 — user-state cache invalidati
         expect(cache.distributed).toBe(true);
         expect(cache.enabled).toBe(true);
 
+        const ended = client.status === 'end'
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => client.once('end', () => resolve()));
         await infra.closeInstance(a);
 
         // The library opened this connection, so the library must close it.
         // Left open, each app instance leaked a socket that ioredis kept
-        // reconnecting — visible as ECONNRESET noise on teardown.
+        // reconnecting — visible as ECONNRESET noise on teardown. (A client
+        // closed while still connecting reaches `end` a moment after close().)
+        await Promise.race([ended, new Promise((r) => setTimeout(r, 2_000))]);
         expect(client.status).toBe('end');
     });
 });

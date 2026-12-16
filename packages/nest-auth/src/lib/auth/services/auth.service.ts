@@ -3,7 +3,8 @@ import {
     ConflictException,
     ForbiddenException, InternalServerErrorException
 } from '@nestjs/common';
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
+import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Equal, IsNull, Repository } from 'typeorm';
 import { NestAuthUser } from '../../user/entities/user.entity';
@@ -115,6 +116,7 @@ export class AuthService {
         @Inject(NEST_AUTH_TENANT_CONTEXT_SERVICE)
         private readonly tenantContext: ITenantContextService,
 
+        @Optional() private readonly nestAuthCache?: NestAuthCacheService,
     ) {
     }
 
@@ -942,6 +944,15 @@ export class AuthService {
                 return null
             }
 
+            // A correct email / SMS code also proved that contact (MfaService
+            // stamps it): reflect it here so this response's `verification`
+            // state is current, not the one loaded before the code was checked.
+            if (input.method === NestAuthMFAMethodEnum.EMAIL && !user.emailVerifiedAt) {
+                user.emailVerifiedAt = new Date();
+            } else if (input.method === NestAuthMFAMethodEnum.SMS && !user.phoneVerifiedAt) {
+                user.phoneVerifiedAt = new Date();
+            }
+
             // Emit 2FA verified event
             this.debugLogger.debug('Emitting 2FA verified event', 'AuthService', { userId: user.id });
             await this.eventEmitter.emitAsync(
@@ -1601,6 +1612,8 @@ export class AuthService {
         }
 
         await this.userRepository.update({ id: user.id }, updates);
+        // `update()` doesn't reach the cache subscriber; refresh the cached state.
+        await this.nestAuthCache?.invalidateUser(user.id);
         return (await this.userRepository.findOne({ where: { id: user.id } })) ?? user;
     }
 

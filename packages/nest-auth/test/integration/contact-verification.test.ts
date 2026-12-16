@@ -24,6 +24,7 @@ import { attachEventCapture, type EventCapture } from '../helpers/event-capture'
 import { Auth } from '../../src/lib/core/decorators/auth.decorator';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { AccessKeyService } from '../../src/lib/user/services/access-key.service';
 import {
     NestAuthEvents,
     TenantService,
@@ -134,6 +135,29 @@ describe('#27 #28 email policy (requireVerifiedEmail: true) — unchanged behavi
 
         const me = await request(h.httpServer).get('/auth/me').set('Authorization', `Bearer ${tokenOf(login.body)}`);
         expect(me.body.verification).toMatchObject({ required: true, policy: 'email' });
+    });
+
+    it('an API key acts as its owner: blocked while the owner is unverified, as before', async () => {
+        const signup = await post(h, '/auth/signup', { email: 'key-owner@test.local', password: PW });
+        const user = (await users(h).findOne({ where: { email: 'key-owner@test.local' } }))!;
+        const key = await h.get(AccessKeyService).createAccessKey(user.id, 'ci');
+        const byKey = () => request(h.httpServer).get('/protected-ping').set('Authorization', `ApiKey ${key.publicKey}.${key.privateKey}`);
+        const blocked = await byKey();
+        expect(blocked.status).toBe(403);
+        expect(blocked.body.code).toBe('EMAIL_NOT_VERIFIED');
+
+        const token = tokenOf(signup.body)!;
+        await post(h, '/auth/send-email-verification', {}, token);
+        await post(h, '/auth/verify-email', { code: events.lastEmailVerificationCode() }, token);
+        expect((await byKey()).status).toBe(200);
+    });
+
+    it('a case-only email change keeps the email verified (same mailbox, same code binding)', async () => {
+        await post(h, '/auth/signup', { email: 'case@test.local', password: PW });
+        const user = (await users(h).findOne({ where: { email: 'case@test.local' } }))!;
+        await users(h).update({ id: user.id }, { emailVerifiedAt: new Date() });
+        await h.get(UserService).updateUser(user.id, { email: 'Case@Test.local' });
+        expect((await users(h).findOne({ where: { id: user.id } }))!.emailVerifiedAt).not.toBeNull();
     });
 
     it('the signed-in flow verifies and unblocks', async () => {
@@ -551,6 +575,32 @@ describe('#30 MFA on verified contacts only', () => {
         const res = await post(h, '/auth/mfa/verify', { method: NestAuthMFAMethodEnum.EMAIL, otp: code }, pending);
         expect(res.status).toBeGreaterThanOrEqual(400);
         expect((await users(h).findOne({ where: { id: user.id } }))!.emailVerifiedAt).toBeNull();
+    });
+});
+
+describe('#30 a correct MFA email code lifts the verification block at once', () => {
+    let h: TestAppHandle;
+    let events: EventCapture;
+    beforeAll(async () => {
+        h = await boot({
+            registration: { requireVerifiedEmail: true },
+            mfa: { enabled: true, allowUserToggle: true, methods: ['email'] },
+        });
+        events = attachEventCapture(h);
+    }, 60_000);
+    afterAll(async () => h?.close());
+
+    it('no stale cached "unverified" state after the MFA code proves the email', async () => {
+        await post(h, '/auth/signup', { email: 'mfa-lift@test.local', password: PW });
+        await users(h).update({ email: 'mfa-lift@test.local' }, { isMfaEnabled: true });
+        const login = await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'mfa-lift@test.local', password: PW } });
+        const pending = tokenOf(login.body)!;
+        await post(h, '/auth/mfa/challenge', { method: NestAuthMFAMethodEnum.EMAIL }, pending); // caches the unverified state
+        const ev = events.last(NestAuthEvents.TWO_FACTOR_CODE_SENT) as any;
+        const verified = await post(h, '/auth/mfa/verify', { method: NestAuthMFAMethodEnum.EMAIL, otp: ev?.payload?.code ?? ev?.payload?.payload?.code }, pending);
+        expect(verified.status, JSON.stringify(verified.body)).toBeLessThan(300);
+        expect(verified.body.verification?.required).toBe(false);
+        expect((await ping(h, tokenOf(verified.body)!)).status).toBe(200);
     });
 });
 

@@ -257,7 +257,11 @@ export async function bootTestApp(opts: BootTestAppOptions = {}): Promise<TestAp
       transform: true,
     }),
   );
-  await app.init();
+  // Listen once, on 127.0.0.1. Otherwise supertest opens a fresh `listen(0)`
+  // on `::` for every request and connects to 127.0.0.1:<port> — and on macOS
+  // another test's mock server bound to 127.0.0.1 can hold that same port
+  // number, so a request now and then reaches the wrong server (a 404 `{}`).
+  await app.listen(0, '127.0.0.1');
 
   return {
     app,

@@ -19,7 +19,7 @@ import { CsrfService } from '../../core/services/csrf.service';
 import { CookieHelper } from '../../utils/cookie.helper';
 import { uniq } from 'lodash';
 import { DebugLoggerService } from '../../core/services/debug-logger.service';
-import { NestAuthCacheService, type GuardPrefetch } from '../../core/services/nest-auth-cache.service';
+import { NestAuthCacheService, type GuardPrefetch, type CachedUserState } from '../../core/services/nest-auth-cache.service';
 import { resolveSessionAuthz } from '../../role/utils/session-authz.util';
 
 /**
@@ -187,7 +187,7 @@ export class NestAuthAuthGuard implements CanActivate {
     private checkEmailVerified(context: ExecutionContext, request: any): void {
         const resolved = verificationPolicyOf(this.authConfigService.getConfig());
         if (resolved.policy === 'none') return;
-        // API keys and other credentials without a user state aren't subject to it.
+        // A credential without a user state (none reaches here today) isn't subject to it.
         const subject = request.contactVerification as VerificationSubject | undefined;
         if (!subject) return;
 
@@ -386,15 +386,7 @@ export class NestAuthAuthGuard implements CanActivate {
             // Surface email-verified state for checkEmailVerified().
             request.emailVerified = !!userState?.emailVerified;
             // ...and the rest of what the contact-verification policy needs.
-            request.contactVerification = userState
-                ? {
-                    email: userState.hasEmail ? 'x' : null,
-                    phone: userState.hasPhone ? 'x' : null,
-                    emailVerified: userState.emailVerified === true,
-                    phoneVerified: userState.phoneVerified === true,
-                    createdAt: userState.createdAt,
-                }
-                : undefined;
+            request.contactVerification = contactSubjectOf(userState);
 
             if (!userState || userState.isActive === false) {
                 if (isOptional) {
@@ -515,6 +507,10 @@ export class NestAuthAuthGuard implements CanActivate {
             request.user = accessKey.user;
             request.accessKey = accessKey;
             request.authType = 'api-key';
+            // A key acts as its owner, so the owner's verification policy applies
+            // (as `requireVerifiedEmail` always did for keys).
+            request.emailVerified = ownerState.emailVerified === true;
+            request.contactVerification = contactSubjectOf(ownerState);
 
             // Give the request a session for the key's user, so RequestContext
             // (currentTenantId / currentUserId / currentUserAccess) and app guards
@@ -976,4 +972,16 @@ export class NestAuthAuthGuard implements CanActivate {
 
         return Array.from(permissions);
     }
+}
+
+/** What the contact-verification policy needs from the cached user state. */
+function contactSubjectOf(userState: CachedUserState | null | undefined): VerificationSubject | undefined {
+    if (!userState) return undefined;
+    return {
+        email: userState.hasEmail ? 'x' : null,
+        phone: userState.hasPhone ? 'x' : null,
+        emailVerified: userState.emailVerified === true,
+        phoneVerified: userState.phoneVerified === true,
+        createdAt: userState.createdAt,
+    };
 }

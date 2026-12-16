@@ -431,10 +431,13 @@ export class UserService {
                 // doesn't carry over (codes and verification tokens are bound to
                 // the old value, so they stop working too). An explicit
                 // `emailVerifiedAt` / `phoneVerifiedAt` in the update wins.
-                if (data.email !== undefined && !('emailVerifiedAt' in data) && (data.email || null) !== (user.email || null)) {
+                // Compared like the code binding (trimmed, case-insensitive): a
+                // case-only change is the same address and stays verified.
+                const same = (a?: string | null, b?: string | null) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+                if (data.email !== undefined && !('emailVerifiedAt' in data) && !same(data.email, user.email)) {
                     data = { ...data, emailVerifiedAt: null };
                 }
-                if (data.phone !== undefined && !('phoneVerifiedAt' in data) && (data.phone || null) !== (user.phone || null)) {
+                if (data.phone !== undefined && !('phoneVerifiedAt' in data) && !same(data.phone, user.phone)) {
                     data = { ...data, phoneVerifiedAt: null };
                 }
 

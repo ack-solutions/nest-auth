@@ -48,7 +48,7 @@ export class JwtAuthProvider extends BaseAuthProvider {
         // Defense in depth: reject SESSION tokens here so an internally-issued
         // access/refresh token (same signing key) can't be laundered into a fresh
         // session via this provider. A caller must mint a purpose-built token.
-        if (payload?.type === 'access' || payload?.type === 'refresh') {
+        if (['access', 'refresh', 'password-reset', 'contact-verification'].includes(payload?.type)) {
             throw new BadRequestException('Session tokens are not accepted by the jwt login provider');
         }
 

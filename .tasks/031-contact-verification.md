@@ -51,6 +51,19 @@ title: 'Contact verification: session-less verification, one policy for email/ph
 - `mfa.required` users get their method list, and the challenge only offers channels the user can receive.
 - The verification routes accept a token, and use the `verificationSend` / `verifyOtp` rate-limit buckets.
 
+## Security review (final diff)
+
+No exploitable issue found. Fixed from its notes:
+- **API keys:** the policy check skipped API-key requests (the new state was only set on the JWT path). Before, `requireVerifiedEmail` blocked an unverified owner's key; it now applies again, with a test.
+- **Stale state after verifying:** a correct email / SMS MFA code, or a provider-verified email, stamped the flag with `update()`, which the cache subscriber doesn't see. The user stayed blocked until the cache TTL. The cache is now invalidated, and the MFA response's `verification` reflects the stamp. Tested.
+- **Case-only email change:** a change that only altered letter case cleared `emailVerifiedAt`. It now keeps it, matching the code binding.
+- **jwt login provider (hardening):** it now also refuses `password-reset` and `contact-verification` tokens.
+- **Left as is:**
+  - verification route errors reach `errorHandler` with context `'signup'`, as before; the context type is public API;
+  - a future `appliesFrom` exempts everyone until that date, which is what the option means.
+
+Test infrastructure: `bootTestApp` now listens on 127.0.0.1. Supertest's per-request `listen(0)` on `::` could share a port number with another test's 127.0.0.1 mock server on macOS, so a request sometimes reached the wrong server (404 `{}`, about 1 run in 5 under parallel load).
+
 ## Verification
 
 - `packages/nest-auth/test/integration/contact-verification.test.ts`: 38 tests.

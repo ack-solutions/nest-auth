@@ -1,4 +1,5 @@
-import { ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
+import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { NestAuthMFASecret } from '../../auth/entities/mfa-secret.entity';
@@ -46,6 +47,8 @@ export class MfaService {
         private eventEmitter: EventEmitter2,
 
         private readonly otpFlow: OtpFlowService,
+
+        @Optional() private readonly nestAuthCache?: NestAuthCacheService,
     ) { }
 
     get mfaConfig(): MFAOptions {
@@ -274,6 +277,9 @@ export class MfaService {
                     { phoneVerifiedAt: new Date() },
                 );
             }
+            // `update()` doesn't reach the cache subscriber: without this the
+            // verification policy keeps blocking the user until the cache TTL.
+            await this.nestAuthCache?.invalidateUser(userId);
         } catch {
             // Verification stamping is best-effort — don't fail MFA over it.
         }
