@@ -9,7 +9,7 @@ import { NestAuthUser } from '../../user/entities/user.entity';
 import { SessionPayload, JWTTokenPayload } from './token-payload.interface';
 import { NestAuthSignupRequestDto } from '../../auth/dto/requests/signup.request.dto';
 import { NestAuthLoginRequestDto } from '../../auth/dto/requests/login.request.dto';
-import { INestAuthTenantOptions, TenantModeEnum } from '@ackplus/nest-auth-contracts';
+import { INestAuthTenantOptions, TenantModeEnum, type VerificationPolicy } from '@ackplus/nest-auth-contracts';
 import { Request } from 'express';
 import { EntityManager } from 'typeorm';
 import { NestAuthPlatformAccess, NestAuthUserAccess } from '../entities';
@@ -658,6 +658,35 @@ export interface IAuthModuleOptions {
          * @default false
          */
         requireVerifiedEmail?: boolean;
+        /**
+         * Contact-verification policy (since 2.20.0). Off unless set.
+         *
+         * A signed-in user who doesn't meet it is hard-blocked from every guarded
+         * route except `@SkipEmailVerification()` ones, like `requireVerifiedEmail`.
+         * Login, signup, `select-tenant` and `GET /auth/me` return a
+         * `verification` state so the app can show its verification screen.
+         */
+        verification?: {
+            /**
+             * `none`, `email`, `phone`, `any` (either one) or `all` (both).
+             * `requireVerifiedEmail: true` alone means `email`; combining it
+             * with `phone`, `any` or `none` is refused at startup.
+             * @default 'none' ('email' when requireVerifiedEmail is true)
+             */
+            require?: VerificationPolicy;
+            /**
+             * Accounts created BEFORE this date are not required to verify (they
+             * are not marked verified either). Use it to turn the policy on
+             * without blocking existing users.
+             */
+            appliesFrom?: Date | string;
+            /**
+             * Signup sends the verification code(s) the policy needs
+             * (`EMAIL_VERIFICATION_REQUESTED` / `PHONE_VERIFICATION_REQUESTED`).
+             * A delivery failure never fails the signup. @default false
+             */
+            sendOnSignup?: boolean;
+        };
         /**
          * Whether to automatically log in the user after signup.
          * If true (default), signup returns tokens and the user is logged in immediately.

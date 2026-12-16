@@ -5,6 +5,7 @@
 
 import { NestAuthMFAMethodEnum } from './auth';
 import type { ILoginTenantOption } from './auth';
+import type { VerificationPolicy } from './verification';
 
 export interface IEmailAuthConfig {
     enabled: boolean;
@@ -48,6 +49,12 @@ export interface IRegistrationConfig {
     enabled: boolean;
     requireInvitation?: boolean;
     collectProfileFields?: IProfileField[];
+    /** The contact-verification policy, so the app knows up front what a new user must verify. */
+    verification?: {
+        policy: VerificationPolicy;
+        /** Signup sends the code(s) itself. */
+        sendOnSignup: boolean;
+    };
 }
 
 export interface IMfaConfig {

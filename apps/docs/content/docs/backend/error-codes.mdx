@@ -24,6 +24,8 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 | `EMAIL_ALREADY_EXISTS` | 409 | Signup with an email that's already registered |
 | `PHONE_ALREADY_EXISTS` | 409 | Signup with a phone that's already registered |
 | `INVALID_CREDENTIALS` | 401 | Wrong email/password |
+| `VERIFICATION_REQUIRED` | 403 | *(2.20.0)* The contact-verification policy (`phone`, `any`, `all`) isn't met. The body carries `verification` (the `email` policy still answers `EMAIL_NOT_VERIFIED`, also with `verification`) |
+| `CONTACT_REQUIRED` | 400 | *(2.20.0)* Signup without a contact the verification policy needs, e.g. no phone under `require: 'phone'`. The body has `missing` |
 | `ACCOUNT_INACTIVE` | 403 | `isActive: false` (admin-disabled or self-deactivated). A login answers it with 401, as does `tenant.discoverOnLogin.reportInactive` after a proven password |
 | `MUST_CHANGE_PASSWORD` | 403 | `mustChangePassword.enforce` is on and the user must set a new password — route to change-password. See the [force-password-change recipe](/docs/recipes/force-password-change) |
 | `ACCOUNT_SUSPENDED` | 403 | Suspended via metadata flag (compliance / fraud) |
@@ -89,6 +91,7 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 | `OTP_INVALID` | 401 | Code rejected |
 | `OTP_EXPIRED` | 401 | Code past `codeExpiresIn` |
 | `OTP_ALREADY_USED` | 401 | Code is one-shot and was already redeemed |
+| `VERIFICATION_TOKEN_INVALID` | 401 | *(2.20.0)* The `verificationToken` (verify without a session) is invalid or expired, belongs to another user than the session, or the email / phone changed since it was issued |
 
 ## Tenants
 

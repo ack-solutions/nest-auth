@@ -53,6 +53,23 @@ class NestAuthController extends ChangeNotifier {
   /// Convenience: `status == authenticated`.
   bool get isAuthenticated => _status == AuthStatus.authenticated;
 
+  /// The user's contact-verification state, or null (signed out, or no policy).
+  VerificationState? get verification => _user?.verification;
+
+  /// The user must verify a contact first: show the verification screen.
+  bool get requiresVerification => _user?.verification?.required == true;
+
+  /// Check a verification code ([contact] is `email` or `phone`), then reload
+  /// the user so [verification] is current.
+  Future<void> verifyContact(String contact, String code) async {
+    if (contact == 'phone') {
+      await client.verifyPhone(code: code);
+    } else {
+      await client.verifyEmail(code: code);
+    }
+    await _loadUser();
+  }
+
   /// True while a sign-in / sign-up / sign-out call is in flight.
   bool get isBusy => _busy;
 

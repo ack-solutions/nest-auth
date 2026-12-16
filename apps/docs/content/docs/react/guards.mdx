@@ -119,6 +119,20 @@ Same shape as `<RequireRole>` but for permissions.
 </RequirePermission>
 ```
 
+## `<RequireVerification>`
+
+*Since 2.20.0.* Keeps a signed-in user on your verification screen until the backend's contact-verification policy is met. One guard for every policy (email, phone, either, both). The server still enforces it with `403`; this guard only keeps the UI in step.
+
+```tsx
+<AuthGuard fallback={<Login />}>
+  <RequireVerification fallback={<VerifyScreen />} /* or onVerificationRequired={() => navigate('/verify')} */>
+    <App />
+  </RequireVerification>
+</AuthGuard>
+```
+
+It renders `loadingFallback` while auth loads or is `unknown`, and `children` when signed out (that is `AuthGuard`'s job). Read [`useVerification()`](/docs/react/hooks#useverification) inside `VerifyScreen`.
+
 ## HOCs
 
 For class components or higher-order composition:

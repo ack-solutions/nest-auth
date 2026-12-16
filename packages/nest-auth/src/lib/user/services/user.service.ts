@@ -427,6 +427,17 @@ export class UserService {
                     if (modified) data = { ...data, ...modified };
                 }
 
+                // A new email / phone is not verified: the old address's proof
+                // doesn't carry over (codes and verification tokens are bound to
+                // the old value, so they stop working too). An explicit
+                // `emailVerifiedAt` / `phoneVerifiedAt` in the update wins.
+                if (data.email !== undefined && !('emailVerifiedAt' in data) && (data.email || null) !== (user.email || null)) {
+                    data = { ...data, emailVerifiedAt: null };
+                }
+                if (data.phone !== undefined && !('phoneVerifiedAt' in data) && (data.phone || null) !== (user.phone || null)) {
+                    data = { ...data, phoneVerifiedAt: null };
+                }
+
                 Object.assign(user, data);
                 const saved = await this.getUserRepo(m).save(user);
 

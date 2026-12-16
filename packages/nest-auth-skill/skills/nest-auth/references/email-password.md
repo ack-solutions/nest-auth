@@ -15,7 +15,9 @@ export const passwordAuth: Partial<IAuthModuleOptions> = {
     enabled: true,                          // false = no public signup
     requireInvitation: false,               // true = signup only for invited users
     autoLoginAfterSignup: true,
-    requireVerifiedEmail: false,            // true = no login until the email is verified
+    // Contact-verification policy (2.20.0): the user can sign in, but every guarded
+    // route answers 403 until it's met. 'none' | 'email' | 'phone' | 'any' | 'all'.
+    verification: { require: 'email', appliesFrom: '2027-01-01', sendOnSignup: true },
   },
   password: {
     policy: { enabled: true, minLength: 10, blockCommonPasswords: true },
@@ -61,7 +63,18 @@ export async function verifyEmail(auth: AuthClient, code: string) {
 }
 ```
 
-Phone: `sendPhoneVerification()` / `verifyPhone({ code })`. Verification is optional unless `registration.requireVerifiedEmail` is set. A link-based flow is also possible: put the code in a URL in your email and call `verifyEmail` from the page it opens.
+Phone: `sendPhoneVerification()` / `verifyPhone({ code })`. A link-based flow is also possible: put the code in a URL in your email and call `verifyEmail` from the page it opens.
+
+Verification is optional unless a policy is set: `registration.verification.require` (or the older `requireVerifiedEmail: true`, which means `email`). Rules to keep in mind:
+
+- An unverified user can still sign in, but every guarded route answers `403 EMAIL_NOT_VERIFIED` (email policy) or `VERIFICATION_REQUIRED` (`phone` / `any` / `all`). Library verification / logout / me / refresh / MFA routes and `@SkipEmailVerification()` routes stay open.
+- Login, signup, `select-tenant` and `/auth/me` return `verification: { required, policy, pending, missing }`. Route on `required`; ask for a `missing` contact in your own `@SkipEmailVerification()` route.
+- `appliesFrom` spares accounts created before that date. Use it when turning the policy on for a live app.
+- A signup that could never meet the policy answers `400 CONTACT_REQUIRED`. `requireVerifiedEmail: true` together with `require: 'phone' | 'any' | 'none'` fails at startup.
+- `sendOnSignup: true` sends the codes at signup. A delivery failure never fails the signup.
+- Without a session (signup with `autoLoginAfterSignup: false`, or an account waiting for approval), use a verification token, never a user id from the request. Signup returns `verification.verificationToken`, or your server calls `verificationService.issueVerificationToken(userId)` after its own check. The client sends `{ verificationToken }` (plus `code` on verify) to the same four routes. Server code can call `verificationService.sendVerificationCode(userId, 'email' | 'phone')` / `confirmVerificationCode(userId, contact, code)` directly.
+- Codes and tokens are bound to the email / phone they were issued for. `UserService.updateUser()` changing a contact clears its verified flag.
+- `mfa.requireVerifiedContactForEnrollment: true` also refuses turning MFA on unless the email / phone (or an authenticator) is verified. Users who already have MFA on are unaffected.
 
 ## Forgot / reset password
 

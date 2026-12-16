@@ -19,6 +19,7 @@ export { useAuthStatus, AuthStatusResult } from './hooks/use-auth-status';
 export { useHasRole, useHasPermission } from './hooks/use-has-role';
 export { useAuthHeaderFn, useAuthHeaderFnSync } from './hooks/use-auth-header-fn';
 export { useClientConfig, useMultiAccountEnabled, UseClientConfigResult } from './hooks/use-client-config';
+export { useVerification, UseVerificationResult } from './hooks/use-verification';
 
 
 // Guards
@@ -27,6 +28,7 @@ export { GuestGuard, GuestGuardProps } from './guards/guest-guard';
 export { AddAccountGuard, AddAccountGuardProps } from './guards/add-account-guard';
 export { RequireRole, RequireRoleProps } from './guards/require-role';
 export { RequirePermission, RequirePermissionProps } from './guards/require-permission';
+export { RequireVerification, RequireVerificationProps } from './guards/require-verification';
 
 // HOC Guards (for both React and Next.js)
 export { 

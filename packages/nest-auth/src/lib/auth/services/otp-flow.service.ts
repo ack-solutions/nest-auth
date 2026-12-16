@@ -18,6 +18,17 @@ export interface CreateOtpParams {
     replaceExisting?: boolean;
     /** Use this plaintext instead of generating one (one code shared by several accounts). */
     plainCode?: string;
+    /**
+     * Bind the code to a value (the email / phone it was sent to): it then only
+     * validates with the same `bindTo`, so changing the contact voids the code.
+     * Stored inside the HMAC — no extra column.
+     */
+    bindTo?: string;
+}
+
+/** The value hashed for a code: the code alone, or the code bound to a contact. */
+function boundCode(code: string, bindTo?: string | null): string {
+    return bindTo ? `${code}\u001f${bindTo}` : code;
 }
 
 /**
@@ -95,7 +106,7 @@ export class OtpFlowService {
             expiresAt,
         });
         const plainCode = params.plainCode ?? (await this.generatePlainCode(otpOptions ?? undefined));
-        await entity.setCode(plainCode);
+        await entity.setCode(boundCode(plainCode, params.bindTo));
 
         await this.otpRepository.save(entity);
 
@@ -112,8 +123,10 @@ export class OtpFlowService {
         userId: string;
         type: NestAuthOTPTypeEnum;
         code: string;
+        /** Must equal the `bindTo` the code was created with (see {@link CreateOtpParams.bindTo}). */
+        bindTo?: string;
     }): Promise<void> {
-        const { userId, type, code } = params;
+        const { userId, type, code, bindTo } = params;
         const trimmed = code?.trim();
         if (!trimmed) {
             throw new BadRequestException({
@@ -134,7 +147,7 @@ export class OtpFlowService {
             }
 
             const expired = otp.expiresAt.getTime() <= Date.now();
-            const matches = await otp.validateCode(trimmed);
+            const matches = await otp.validateCode(boundCode(trimmed, bindTo));
             if (!matches) {
                 continue;
             }

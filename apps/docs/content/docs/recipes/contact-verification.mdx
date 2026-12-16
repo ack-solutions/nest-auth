@@ -1,0 +1,161 @@
+---
+title: Contact verification (email and phone)
+description: "Require a verified email, phone, either or both before a user can use the app — without blocking existing users, and with verification before sign-in when you need it."
+---
+
+*Since 2.20.0.* One verification system covers email and phone. It reuses the OTP engine (hashed, expiring, attempt-capped, single-use codes), the existing routes and the `EMAIL_VERIFICATION_REQUESTED` / `PHONE_VERIFICATION_REQUESTED` / `EMAIL_VERIFIED` / `PHONE_VERIFIED` events. There is no new table.
+
+## 1. Choose a policy
+
+```ts
+NestAuthModule.forRoot({
+  registration: {
+    verification: {
+      require: 'email',                 // 'none' | 'email' | 'phone' | 'any' | 'all'
+      appliesFrom: '2027-01-01',        // optional: accounts created earlier aren't required to verify
+      sendOnSignup: true,               // optional: signup sends the code(s) itself
+    },
+  },
+});
+```
+
+| `require` | The user must have verified | |
+| --- | --- | --- |
+| `none` (default) | nothing | |
+| `email` | their email | Same as the older `requireVerifiedEmail: true`, which keeps working. |
+| `phone` | their phone | A verified email doesn't count. |
+| `any` | their email **or** their phone | For apps where some users sign up by phone, others by email. |
+| `all` | both | |
+
+- **The older option keeps its meaning.** `requireVerifiedEmail: true` alone means `email`. Combining it with `phone`, `any` or `none` is refused at startup, so an explicit email requirement is never quietly satisfied by a verified phone. `email` and `all` are fine with it.
+- **Enforcement** is the same hard block as before. A signed-in user who doesn't meet the policy gets `403` on every guarded route except the library's verification / logout / current-user / session / refresh / MFA routes and your own routes marked `@SkipEmailVerification()` (it exempts a route from the whole policy, phone included). The code is `EMAIL_NOT_VERIFIED` for the `email` policy, as before, and `VERIFICATION_REQUIRED` for the others. The body carries the `verification` state (below).
+- **The block lifts on the next request** after the user verifies. No new sign-in is needed.
+
+### Existing users: `appliesFrom`
+
+Turning the policy on for a running app would block every account whose email was never verified. Set `appliesFrom` to the day you turn it on, and only accounts created on or after it must verify. Older accounts aren't marked verified: their state shows `required: false`, with the unverified contact still in `pending`, so you can nudge them to verify without blocking them.
+
+### No permanent lockouts
+
+- **A signup that could never meet the policy is refused**, for example an email-less signup under `email`, with `400 CONTACT_REQUIRED` and `missing`. No account is created.
+- **An existing account without a contact the policy needs** (an older phone-only user under `email`, or a social sign-in under `phone`) is reported as `missing`, not just blocked. Collect the contact in your app, in a route marked `@SkipEmailVerification()` that calls `UserService.updateUser()`, then verify it.
+- At startup, a warning is logged when the policy needs a contact whose sign-in method is off (e.g. `phone` without `phoneAuth`).
+
+### Different rules per role?
+
+Keep one policy per deployment; it is what the guard, the responses and client-config agree on. For a stricter rule on some users (e.g. staff must verify their phone), check `verification` in a `guards.afterAuth` hook or your own guard, and let those routes answer `403` with your own code. A per-role policy option isn't built in: roles are per tenant and resolved after the user, which would make the state differ between login and `/me`.
+
+## 2. Tell the app straight away: the `verification` state
+
+Login, signup, `select-tenant`, MFA completion and `GET /auth/me` return the same object when a policy is set (it is absent with `none`). The 403 carries it too:
+
+```json
+"verification": {
+  "required": true,
+  "policy": "email",
+  "pending": ["email"],
+  "missing": []
+}
+```
+
+- `required` — the user must verify before using the app: show your verification screen.
+- `pending` — contacts the user has but hasn't verified, that the policy counts.
+- `missing` — contacts the policy needs that the user doesn't have: ask for them.
+- `sent` (signup only) — the contacts a code was just sent to.
+- `verificationToken` (signup without a session only) — see below.
+
+`GET /auth/client-config` returns `registration.verification: { policy, sendOnSignup }`, so the signup form knows up front what it must collect.
+
+```ts
+// @ackplus/nest-auth-client
+client.onVerificationRequired((state) => router.push('/verify'));
+// fired from login, signup, select-tenant, getSessionUserData() and any 403 EMAIL_NOT_VERIFIED / VERIFICATION_REQUIRED
+```
+
+```tsx
+// @ackplus/nest-auth-react (and -react-native)
+<AuthGuard fallback={<Login />}>
+  <RequireVerification fallback={<VerifyScreen />}>
+    <App />
+  </RequireVerification>
+</AuthGuard>
+
+function VerifyScreen() {
+  const { pending, missing, send, verify } = useVerification();
+  const contact = pending[0];                       // 'email' | 'phone'
+  if (!contact) return <AddContact missing={missing} />;
+  return <CodeForm onResend={() => send(contact)} onSubmit={(code) => verify(contact, code)} />;
+}
+```
+
+Flutter: `AuthResponse.verification`, `SessionUser.verification` (`VerificationState`), and on `NestAuthController`: `requiresVerification`, `verification` and `verifyContact('email', code)`.
+
+## 3. Verify before the user can sign in
+
+Some apps create the account but keep sign-in blocked until something else happens (an admin approves it, an invitation is accepted). The email should still be confirmed first. Verification without a session is authorised by a **verification token**, never by a user id from the request:
+
+- **Signup without auto-login** (`registration.autoLoginAfterSignup: false`) returns `verification.verificationToken` when the user still has to verify.
+- **Your own registration or invitation flow** issues one after its own checks:
+
+  ```ts
+  const verificationToken = await verificationService.issueVerificationToken(user.id); // default lifetime 1h
+  ```
+
+The client then calls the usual routes with it, without a session:
+
+```ts
+await client.sendEmailVerification({ verificationToken });
+await client.verifyEmail({ code, verificationToken });
+// phone: sendPhoneVerification / verifyPhone, same shape
+```
+
+The token:
+- is a signed, short-lived token of its own type (`contact-verification`). It is refused as an access token, and an access token is refused as it;
+- is bound to that user and to the email / phone they had when it was issued: changing either voids it;
+- can only send and check codes for that user. If a session is present too, both must be the same user.
+
+Server code that has already decided the user may verify can skip the token:
+
+```ts
+await verificationService.sendVerificationCode(userId, 'email');
+await verificationService.confirmVerificationCode(userId, 'email', code);
+```
+
+Call these only after your own check. They take a user id and don't authenticate anyone. They follow the same rules as the routes and emit the same events.
+
+## 4. Send the code on signup
+
+With `sendOnSignup: true`, signup sends a code to each contact the user still needs (for `any`, only the one they signed up with). The account is created first. A delivery failure (a throwing listener, a mail outage) is logged and doesn't fail the signup or create a second account: `sent` simply leaves that contact out, and the user can ask for a new code.
+
+## 5. MFA only on verified contacts
+
+```ts
+mfa: { requireVerifiedContactForEnrollment: true }
+```
+
+The option already covered authenticator setup. Since 2.20.0 it also covers **turning MFA on**: email MFA counts only once the email is verified, SMS only once the phone is. Otherwise `POST /auth/mfa/toggle` answers `403 MFA_CANNOT_ENABLE_WITHOUT_METHOD`, so MFA is never switched on for an address nobody has proven (a typo would lock the user out).
+
+It never removes existing protection:
+- users who already have MFA on keep their email / SMS challenge at login, verified or not;
+- a correct email / SMS code also marks that contact verified, as before;
+- recovery and the status endpoint behave as before.
+
+Also since 2.20.0, whatever the option:
+- the login challenge only offers channels the user can receive (no `sms` without a phone);
+- `mfa.required` users get the method list too (it was empty for users who hadn't turned MFA on themselves).
+
+## Security notes
+
+- **Codes are bound to the contact they were sent to.** A verification or MFA code only works with the email / phone it went to. Changing the contact voids it, and an email MFA code can't be entered as an SMS code.
+- **Changing an email or phone clears its verified flag.** This applies to `UserService.updateUser()` and the admin console, unless the update sets `emailVerifiedAt` / `phoneVerifiedAt` itself.
+- Expiry, single use and the attempt cap (`otp.maxAttempts`, default 5) apply to every path.
+- **Rate limits:** the verification routes use the `verificationSend` (3/min) and `verifyOtp` (5/min) buckets when `security.rateLimit` is on.
+- **No account discovery:** the session-less routes take a token, never an email or phone, so they can't be used to find out whether an account exists.
+- **Tenant isolation:** in ISOLATED mode each tenant's account has its own verified flags, codes and tokens.
+
+## Related
+
+- [Email + Password](/docs/authentication/email-password)
+- [MFA](/docs/concepts/mfa)
+- [Error codes](/docs/backend/error-codes)
+- [Sending emails](/docs/production/sending-emails), to deliver the codes from the events.

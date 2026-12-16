@@ -77,6 +77,9 @@ export type {
     ISendEmailVerificationRequest,
     ISendPhoneVerificationRequest,
     ISessionVerifyResponse,
+    IVerificationState,
+    VerificationContact,
+    VerificationPolicy,
 } from './verification';
 
 // Passwordless — runtime constant + types

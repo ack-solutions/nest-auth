@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsUUID, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsUUID, IsOptional, MaxLength } from 'class-validator';
 import { IVerifyEmailRequest } from '@ackplus/nest-auth-contracts';
 
 export class NestAuthVerifyEmailRequestDto implements IVerifyEmailRequest {
@@ -20,4 +20,14 @@ export class NestAuthVerifyEmailRequestDto implements IVerifyEmailRequest {
     @IsUUID()
     @IsOptional()
     tenantId?: string;
+
+    @ApiPropertyOptional({
+        description:
+            'Act without a session: the `verificationToken` from signup (no auto-login) or from ' +
+            '`VerificationService.issueVerificationToken()`. Bound to the user and their current contact.',
+    })
+    @IsString()
+    @MaxLength(4096)
+    @IsOptional()
+    verificationToken?: string;
 }

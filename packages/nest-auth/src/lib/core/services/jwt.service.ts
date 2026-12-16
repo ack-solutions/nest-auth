@@ -162,6 +162,32 @@ export class JwtService {
         });
     }
 
+    /**
+     * Sign a short-lived, single-purpose token. `payload.type` must name the
+     * purpose; every verifier checks it, so this token is refused as an access
+     * token (the guard accepts only `type: 'access'`) or a reset token.
+     */
+    async generatePurposeToken(payload: { type: string; [key: string]: unknown }, expiresIn: string | number): Promise<string> {
+        const jwtSecret = this.options.session?.jwt?.secret;
+        if (!jwtSecret) throw new Error('Missing session.jwt.secret');
+        const seconds = typeof expiresIn === 'number' ? expiresIn : Math.floor((ms(expiresIn as any) as unknown as number) / 1000);
+        if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`Invalid token lifetime: ${String(expiresIn)}`);
+        const now = Math.floor(Date.now() / 1000);
+        return jwt.sign({ ...payload, iat: now, exp: now + seconds }, jwtSecret, { algorithm: 'HS256' });
+    }
+
+    /** Verify a {@link generatePurposeToken} token of `type`; `null` when invalid, expired or of another type. */
+    async verifyPurposeToken<T extends Record<string, unknown>>(token: string, type: string): Promise<(T & { type: string }) | null> {
+        const jwtSecret = this.options.session?.jwt?.secret;
+        if (!jwtSecret || typeof token !== 'string' || !token) return null;
+        try {
+            const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }) as any;
+            return decoded && typeof decoded === 'object' && decoded.type === type ? decoded : null;
+        } catch {
+            return null;
+        }
+    }
+
     async verifyPasswordResetToken(token: string): Promise<any> {
         return new Promise((resolve, reject) => {
             const jwtSecret = this.options.session?.jwt?.secret;

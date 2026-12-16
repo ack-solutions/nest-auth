@@ -74,6 +74,31 @@ export function useEmailVerification() {
 
 Phone: `sendPhoneVerification()` / `verifyPhone({ code })`. For a link-based flow, read the code from the URL and call `verifyEmail`.
 
+When the backend sets a verification policy (`registration.verification`), use the common state instead of per-type flags:
+
+```tsx
+import type { ReactNode } from 'react';
+import { RequireVerification, useVerification } from '@ackplus/nest-auth-react';
+
+export function VerifyScreen() {
+  const { pending, missing, send, verify } = useVerification();
+  const contact = pending[0]; // 'email' | 'phone'
+  if (!contact) return <p>Add your {missing.join(' and ')} to continue.</p>;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void verify(contact, String(new FormData(e.currentTarget).get('code'))); }}>
+      <input name="code" />
+      <button type="button" onClick={() => void send(contact)}>Resend</button>
+    </form>
+  );
+}
+
+export function Gate({ children }: { children: ReactNode }) {
+  return <RequireVerification fallback={<VerifyScreen />}>{children}</RequireVerification>;
+}
+```
+
+No session (signup with `autoLoginAfterSignup: false`): pass the signup response's `verification.verificationToken`, as in `send(contact, { verificationToken })` and `verify(contact, code, { verificationToken })`. Use the JS client's `onVerificationRequired(cb)` to react to a 403 from your own API calls.
+
 ## Forgot / reset password
 
 ```tsx

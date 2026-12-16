@@ -50,13 +50,17 @@ export {
     useHasPermission,
     useAuthHeaderFn,
     useAuthHeaderFnSync,
+    useVerification,
     AuthGuard,
     GuestGuard,
     RequireRole,
     RequirePermission,
+    RequireVerification,
 } from '@ackplus/nest-auth-react';
 export type {
     AuthContextValue,
     AuthProviderProps,
     AuthStatusResult,
+    UseVerificationResult,
+    RequireVerificationProps,
 } from '@ackplus/nest-auth-react';

@@ -14,6 +14,7 @@ import {
     ISendEmailVerificationRequest,
     ISendPhoneVerificationRequest,
     IVerifyPhoneRequest,
+    IVerificationState,
     IChangePasswordRequest,
     IVerify2faRequest,
     IVerifyRecoveryCodeRequest,
@@ -366,6 +367,9 @@ export class AuthClient {
             details: response.data,
         };
 
+        // A route blocked by the verification policy carries the state.
+        if (response.status === 403) this.noteVerification(response.data?.verification);
+
         this.events.emit('error', error);
         this.config.onError?.(error);
 
@@ -478,6 +482,7 @@ export class AuthClient {
             return response.data;
         }
 
+        this.noteVerification(response.data?.verification);
         return this.applyLoginResponse(response.data);
     }
 
@@ -503,7 +508,13 @@ export class AuthClient {
         if (!response.ok) {
             throw this.handleError(response);
         }
+        this.noteVerification(response.data?.verification);
         return this.applyLoginResponse(response.data);
+    }
+
+    /** Emit `verificationRequired` when a response says the user must verify a contact. */
+    private noteVerification(state: IVerificationState | undefined): void {
+        if (state?.required) this.events.emit('verificationRequired', state);
     }
 
     /** Store what a successful login/selection returned (MFA-aware). */
@@ -611,6 +622,7 @@ export class AuthClient {
         }
 
         await this.handleAuthResponse(response.data);
+        this.noteVerification(response.data?.verification);
         return response.data;
     }
 
@@ -933,6 +945,7 @@ export class AuthClient {
         if (!response.ok) {
             throw this.handleError(response);
         }
+        this.noteVerification(response.data?.verification);
         return response.data;
     }
 
@@ -1036,7 +1049,9 @@ export class AuthClient {
 
 
     /**
-     * Request a new email verification code (authenticated). Body matches {@link ISendEmailVerificationRequest}.
+     * Request a new email verification code. Signed in, or without a session
+     * by passing the `verificationToken` from signup (`autoLoginAfterSignup: false`)
+     * or from your server's `VerificationService.issueVerificationToken()`.
      */
     async sendEmailVerification(dto: ISendEmailVerificationRequest = {}, options?: RequestOptions): Promise<IMessageResponse> {
         const endpoint = this.getEndpoint('sendEmailVerification');
@@ -1050,7 +1065,7 @@ export class AuthClient {
     }
 
     /**
-     * Request a phone verification SMS (authenticated).
+     * Request a phone verification SMS. Signed in, or with `verificationToken` (see {@link sendEmailVerification}).
      */
     async sendPhoneVerification(dto: ISendPhoneVerificationRequest = {}, options?: RequestOptions): Promise<IMessageResponse> {
         const endpoint = this.getEndpoint('sendPhoneVerification');
@@ -1383,6 +1398,15 @@ export class AuthClient {
      */
     onRefreshSessionData(callback: () => void): () => void {
         return this.events.on('refreshSessionData', callback);
+    }
+
+    /**
+     * Subscribe to "verification required" (the server's `registration.verification`
+     * policy isn't met): fired from login, signup, select-tenant, `getSessionUserData()`
+     * and any request blocked with `403 EMAIL_NOT_VERIFIED` / `VERIFICATION_REQUIRED`.
+     */
+    onVerificationRequired(callback: (state: IVerificationState) => void): () => void {
+        return this.events.on('verificationRequired', callback);
     }
 
     // ============================================================================

@@ -1,4 +1,5 @@
 import { Controller, Post, Body, Get, UseGuards, Res, HttpCode, Query, Param, UnauthorizedException, Req, BadRequestException, NotFoundException } from '@nestjs/common';
+import { verificationPolicyOf } from '../services/verification-policy';
 import { AuthService } from '../services/auth.service';
 import { NestAuthVerify2faRequestDto } from '../dto/requests/verify-2fa.request.dto';
 import { NestAuthVerifyRecoveryCodeRequestDto } from '../dto/requests/verify-recovery-code.request.dto';
@@ -492,6 +493,7 @@ export class AuthController {
     @Get('client-config')
     async getClientConfig() {
         const config = this.authConfigService.getConfig();
+        const verificationPolicy = verificationPolicyOf(config);
 
         const defaultResponse: IClientConfig = {
             tenants: {
@@ -529,6 +531,9 @@ export class AuthController {
                 enabled: config.registration?.enabled !== false,
                 requireInvitation: config.registration?.requireInvitation ?? false,
                 collectProfileFields: config.registration?.collectProfileFields,
+                ...(verificationPolicy.policy !== 'none'
+                    ? { verification: { policy: verificationPolicy.policy, sendOnSignup: verificationPolicy.sendOnSignup } }
+                    : {}),
             },
             mfa: config.mfa
                 ? {
@@ -656,7 +661,9 @@ export class AuthController {
     @SkipMfa()
     @SkipMustChangePassword()
     @SkipEmailVerification()
-    @UseGuards(NestAuthAuthGuard)
+    @RateLimit('verificationSend')
+    // Signed in, or `verificationToken` in the body (no session).
+    @Auth(true)
     async sendEmailVerification(@Body() input: NestAuthSendEmailVerificationRequestDto): Promise<NestAuthEmailVerificationSentResponseDto> {
         await this.verificationService.sendEmailVerification(input);
         return { message: 'Verification email sent' };
@@ -669,7 +676,9 @@ export class AuthController {
     @SkipMfa()
     @SkipMustChangePassword()
     @SkipEmailVerification()
-    @UseGuards(NestAuthAuthGuard)
+    @RateLimit('verifyOtp')
+    // Signed in, or `verificationToken` in the body (no session).
+    @Auth(true)
     async verifyEmail(@Body() input: NestAuthVerifyEmailRequestDto): Promise<NestAuthEmailVerifiedResponseDto> {
         await this.verificationService.verifyEmail(input);
         return { message: 'Email verified successfully' };
@@ -682,7 +691,9 @@ export class AuthController {
     @SkipMfa()
     @SkipMustChangePassword()
     @SkipEmailVerification()
-    @UseGuards(NestAuthAuthGuard)
+    @RateLimit('verificationSend')
+    // Signed in, or `verificationToken` in the body (no session).
+    @Auth(true)
     async sendPhoneVerification(@Body() input: NestAuthSendPhoneVerificationRequestDto): Promise<NestAuthPhoneVerificationSentResponseDto> {
         await this.verificationService.sendPhoneVerification(input);
         return { message: 'Verification SMS sent' };
@@ -695,7 +706,9 @@ export class AuthController {
     @SkipMfa()
     @SkipMustChangePassword()
     @SkipEmailVerification()
-    @UseGuards(NestAuthAuthGuard)
+    @RateLimit('verifyOtp')
+    // Signed in, or `verificationToken` in the body (no session).
+    @Auth(true)
     async verifyPhone(@Body() input: NestAuthVerifyPhoneRequestDto): Promise<NestAuthPhoneVerifiedResponseDto> {
         await this.verificationService.verifyPhone(input);
         return { message: 'Phone verified successfully' };

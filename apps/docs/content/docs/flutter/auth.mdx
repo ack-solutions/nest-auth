@@ -264,9 +264,13 @@ await auth.verifyEmail(code: enteredCode);
 ```
 
 ```dart
-Future<Map<String, dynamic>> sendEmailVerification({String? tenantId});
-Future<Map<String, dynamic>> verifyEmail({required String code, String? tenantId});
+Future<Map<String, dynamic>> sendEmailVerification({String? tenantId, String? verificationToken});
+Future<Map<String, dynamic>> verifyEmail({required String code, String? tenantId, String? verificationToken});
 ```
+
+*Since 2.20.0:*
+- Pass `verificationToken` to verify **without a session**, e.g. after a signup that returned no tokens. The token is in `res.verification?.verificationToken`.
+- When the backend has a verification policy, `AuthResponse.verification` and `SessionUser.verification` (`VerificationState`: `required`, `policy`, `pending`, `missing`) tell the app to show its verification screen. `NestAuthController` adds `requiresVerification`, `verification` and `verifyContact('email' | 'phone', code)`. See [Contact verification](/docs/recipes/contact-verification).
 
 ## Phone verification
 
@@ -279,8 +283,8 @@ await auth.verifyPhone(code: enteredCode);
 ```
 
 ```dart
-Future<Map<String, dynamic>> sendPhoneVerification({String? tenantId});
-Future<Map<String, dynamic>> verifyPhone({required String code, String? tenantId});
+Future<Map<String, dynamic>> sendPhoneVerification({String? tenantId, String? verificationToken});
+Future<Map<String, dynamic>> verifyPhone({required String code, String? tenantId, String? verificationToken});
 ```
 
 ## Next steps

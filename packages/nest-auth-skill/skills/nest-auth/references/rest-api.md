@@ -30,7 +30,7 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `POST /auth/verify-forgot-password-otp` | `{ email? , phone?, code, tenantId? }` | returns `resetToken`; without a tenant may return `{ requiresTenantSelection, tenants: [{ id, slug, name, metadata?, resetToken }] }` |
 | `POST /auth/reset-password` | `{ token, newPassword }` | |
 | `POST /auth/change-password` | `{ currentPassword, newPassword }` | keeps this session, signs out the user's other sessions |
-| `POST /auth/send-email-verification`, `POST /auth/verify-email` | `{ code }` on verify | phone: `send-phone-verification`, `verify-phone` |
+| `POST /auth/send-email-verification`, `POST /auth/verify-email` | `{ code }` on verify; `{ verificationToken }` instead of a session | phone: `send-phone-verification`, `verify-phone`. Blocked routes answer `403 EMAIL_NOT_VERIFIED` / `VERIFICATION_REQUIRED` with `verification` |
 | `POST /auth/mfa/challenge` | `{ method }` | send an email/SMS code |
 | `POST /auth/mfa/verify` | `{ otp, method?, trustDevice? }` | completes an MFA login; with `trustDevice` returns `trustToken` (header mode) — send it back as the `nest_auth_device_trust` header |
 | `POST /auth/mfa/verify-recovery-code` | `{ code }` | |

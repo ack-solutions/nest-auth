@@ -69,7 +69,15 @@ export class MfaService {
         return this.requireMfaEnabledForApp(throwError);
     }
 
-    async getVerifiedMethods(userId: string): Promise<NestAuthMFAMethodEnum[]> {
+    /**
+     * Methods the user can use as a second step. With `forEnrollment` and
+     * `mfa.requireVerifiedContactForEnrollment`, email / SMS count only once
+     * that contact is verified — used to decide whether MFA may be turned ON,
+     * so it is never enabled on an address nobody has proven. Every other
+     * caller (status, recovery) keeps the lenient list, so the new rule never
+     * strips existing protection.
+     */
+    async getVerifiedMethods(userId: string, options?: { forEnrollment?: boolean }): Promise<NestAuthMFAMethodEnum[]> {
         if (!this.requireMfaEnabledForApp(false)) {
             return [];
         }
@@ -93,11 +101,12 @@ export class MfaService {
         // Note: EMAIL and SMS methods are always available if configured
         // They don't require pre-verification like TOTP does
         // But we only include them if they're in the config
-        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.EMAIL) && user?.email) {
+        const strict = options?.forEnrollment === true && this.mfaConfig.requireVerifiedContactForEnrollment === true;
+        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.EMAIL) && user?.email && (!strict || !!user.emailVerifiedAt)) {
             verifiedMethods.push(NestAuthMFAMethodEnum.EMAIL)
         }
 
-        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.SMS) && user?.phone) {
+        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.SMS) && user?.phone && (!strict || !!user.phoneVerifiedAt)) {
             verifiedMethods.push(NestAuthMFAMethodEnum.SMS)
         }
 
@@ -109,18 +118,24 @@ export class MfaService {
             return [];
         }
 
-        const isEnabled = await this.isMfaEnabled(userId)
+        // `mfa.required` users are challenged even without the per-user flag,
+        // so they need the method list too (it used to be empty for them).
+        const isEnabled = await this.isRequiresMfa(userId)
         if (!isEnabled) {
             return [];
         }
 
         const enableMethod: NestAuthMFAMethodEnum[] = [];
+        const user = await this.userRepository.findOne({ where: { id: userId }, select: ['id', 'email', 'phone'] });
 
-        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.EMAIL)) {
+        // Never offer a channel the user can't receive (no email / no phone).
+        // A verified contact is NOT required here: an enrolled user keeps their
+        // challenge, and a correct code verifies the contact (markChannelVerified).
+        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.EMAIL) && user?.email) {
             enableMethod.push(NestAuthMFAMethodEnum.EMAIL)
         }
 
-        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.SMS)) {
+        if (this.mfaConfig.methods?.includes(NestAuthMFAMethodEnum.SMS) && user?.phone) {
             enableMethod.push(NestAuthMFAMethodEnum.SMS)
         }
 
@@ -143,14 +158,20 @@ export class MfaService {
 
         this.requireMfaEnabledForApp(true)
 
+        const isChannel = method === NestAuthMFAMethodEnum.EMAIL || method === NestAuthMFAMethodEnum.SMS;
+        const user = isChannel ? await this.userRepository.findOne({ where: { id: userId } }) : null;
+
+        // Bound to the channel and address it goes to: an email code can't be
+        // entered as an SMS code, and a code sent before a contact change can't
+        // verify the new address (a correct code marks the channel verified).
         const { plainCode } = await this.otpFlow.createOtp({
             userId,
             type: NestAuthOTPTypeEnum.MFA,
             replaceExisting: true,
+            bindTo: user ? this.channelBinding(user, method) : undefined,
         });
 
-        if (method === NestAuthMFAMethodEnum.EMAIL || method === NestAuthMFAMethodEnum.SMS) {
-            const user = await this.userRepository.findOne({ where: { id: userId } });
+        if (isChannel) {
             if (user) {
                 await this.eventEmitter.emitAsync(
                     NestAuthEvents.TWO_FACTOR_CODE_SENT,
@@ -198,10 +219,12 @@ export class MfaService {
 
         if (method === NestAuthMFAMethodEnum.EMAIL || method === NestAuthMFAMethodEnum.SMS) {
             try {
+                const user = await this.userRepository.findOne({ where: { id: userId }, select: ['id', 'email', 'phone'] });
                 await this.otpFlow.validateAndConsume({
                     userId,
                     type: NestAuthOTPTypeEnum.MFA,
                     code: inputOtp,
+                    bindTo: user ? this.channelBinding(user, method) : undefined,
                 });
 
                 // The user just proved they control the channel by entering a
@@ -222,6 +245,12 @@ export class MfaService {
         }
 
         return false;
+    }
+
+    /** What an email / SMS MFA code is bound to: the channel and its current address. */
+    private channelBinding(user: Pick<NestAuthUser, 'email' | 'phone'>, method: NestAuthMFAMethodEnum): string {
+        const value = method === NestAuthMFAMethodEnum.EMAIL ? user.email : user.phone;
+        return `mfa-${method}:${String(value ?? '').trim().toLowerCase()}`;
     }
 
     /**
@@ -415,10 +444,12 @@ export class MfaService {
             });
         }
 
-        const verifiedMethods = await this.getVerifiedMethods(userId);
+        const verifiedMethods = await this.getVerifiedMethods(userId, { forEnrollment: true });
         if (verifiedMethods.length === 0) {
             throw new ForbiddenException({
-                message: 'Cannot enable MFA without at least one verified method',
+                message: this.mfaConfig.requireVerifiedContactForEnrollment
+                    ? 'Verify your email or phone (or set up an authenticator) before turning on two-step verification'
+                    : 'Cannot enable MFA without at least one verified method',
                 code: ERROR_CODES.MFA_CANNOT_ENABLE_WITHOUT_METHOD,
             });
         }

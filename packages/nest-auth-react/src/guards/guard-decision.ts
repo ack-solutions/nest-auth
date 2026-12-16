@@ -58,3 +58,15 @@ export function decideAccessGuard({ status, isLoading }: GuardAuthState, hasAcce
     const allowed = status === 'authenticated' && hasAccess;
     return allowed ? { outcome: 'children', fireCallback: false } : { outcome: 'deny', fireCallback: true };
 }
+
+/**
+ * RequireVerification — renders the guarded content unless a signed-in user
+ * still has to verify a contact (`sessionData.verification.required`). Signed
+ * out is not its concern (wrap it in AuthGuard): it renders children.
+ */
+export function decideVerificationGuard({ status, isLoading }: GuardAuthState, verificationRequired: boolean): GuardDecision {
+    if (isLoading) return { outcome: 'loading', fireCallback: false };
+    if (status === 'unknown') return { outcome: 'loading', fireCallback: false };
+    if (status === 'authenticated' && verificationRequired) return { outcome: 'deny', fireCallback: true };
+    return { outcome: 'children', fireCallback: false };
+}

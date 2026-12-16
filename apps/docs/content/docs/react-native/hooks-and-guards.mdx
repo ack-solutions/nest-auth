@@ -156,6 +156,25 @@ Guards compose — nest them to require auth *and* a role:
 
 > See the [React guards reference](/docs/react/guards) for the complete prop tables (`loadingFallback`, `onUnauthenticated`, `matchAll`, and the HOC variants), which apply unchanged on RN.
 
+### `<RequireVerification>` and `useVerification()`
+
+*Since 2.20.0.* Same as the web: keep a signed-in user on your verification screen until the backend's contact-verification policy is met.
+
+```tsx
+import { RequireVerification, useVerification } from '@ackplus/nest-auth-react-native';
+
+<RequireVerification fallback={<VerifyScreen />}>
+  <Home />
+</RequireVerification>
+
+function VerifyScreen() {
+  const { pending, send, verify } = useVerification();
+  // pending[0] is 'email' or 'phone'; send(pending[0]); verify(pending[0], code)
+}
+```
+
+See [Contact verification](/docs/recipes/contact-verification).
+
 ## Calling your own API
 
 To hit your *own* backend with the current access token, use `useAuthHeaderFn()`. It returns a stable async function that reads the live token on demand and resolves to a headers object you spread onto a request:

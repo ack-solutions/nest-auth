@@ -17,6 +17,7 @@ export const DEFAULT_RATE_LIMIT_BUCKETS: Record<RateLimitBucket, RateLimitBucket
     forgotPassword: { windowMs: 60_000, max: 3 },
     verifyOtp: { windowMs: 60_000, max: 5 },
     passwordlessSend: { windowMs: 60_000, max: 3 },
+    verificationSend: { windowMs: 60_000, max: 3 },
     mfaVerify: { windowMs: 60_000, max: 5 },
     adminLogin: { windowMs: 60_000, max: 5 },
     // Secret-key-gated admin bootstrap/recovery: strict, since a hit is a

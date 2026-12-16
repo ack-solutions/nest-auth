@@ -1,4 +1,5 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { evaluateVerification, verificationErrorCode, verificationPolicyOf, type VerificationSubject } from '../services/verification-policy';
 import { ERROR_CODES, OPTIONAL_AUTH_KEY, ACCESS_TOKEN_COOKIE_NAME, ACTIVE_ACCOUNT_COOKIE_NAME, accountAccessCookieName } from '../../auth.constants';
 import { SessionStoreUnavailableError } from '../../session/errors/session-store-unavailable.error';
 import { Reflector } from '@nestjs/core';
@@ -175,15 +176,23 @@ export class NestAuthAuthGuard implements CanActivate {
     }
 
     /**
-     * Hard-block (opt-in via `registration.requireVerifiedEmail`): a signed-in
-     * user whose email is unverified may only reach routes carrying
-     * `@SkipEmailVerification()` (the library marks its own verification / logout
-     * / current-user / session / refresh / MFA routes). Every other guarded route
-     * gets `403 EMAIL_NOT_VERIFIED`. Mirrors checkMustChangePassword().
+     * Hard-block (opt-in via `registration.verification` or the older
+     * `registration.requireVerifiedEmail`): a signed-in user who doesn't meet the
+     * contact-verification policy may only reach routes carrying
+     * `@SkipEmailVerification()` (the library marks its own verification /
+     * logout / current-user / session / refresh / MFA routes). Every other
+     * guarded route gets `403` — `EMAIL_NOT_VERIFIED` for the email policy (as
+     * before), `VERIFICATION_REQUIRED` otherwise — with the `verification` state.
      */
     private checkEmailVerified(context: ExecutionContext, request: any): void {
-        if (this.authConfigService.getConfig().registration?.requireVerifiedEmail !== true) return;
-        if (request.emailVerified === true) return;
+        const resolved = verificationPolicyOf(this.authConfigService.getConfig());
+        if (resolved.policy === 'none') return;
+        // API keys and other credentials without a user state aren't subject to it.
+        const subject = request.contactVerification as VerificationSubject | undefined;
+        if (!subject) return;
+
+        const state = evaluateVerification(resolved, subject);
+        if (!state.required) return;
 
         const exempt = this.reflector.getAllAndOverride<boolean>(SKIP_EMAIL_VERIFICATION_KEY, [
             context.getHandler(),
@@ -191,10 +200,13 @@ export class NestAuthAuthGuard implements CanActivate {
         ]);
         if (exempt) return;
 
-        this.debugLogger.warn('Blocked: email verification required', 'AuthGuard');
+        this.debugLogger.warn('Blocked: contact verification required', 'AuthGuard');
         throw new ForbiddenException({
-            message: 'You must verify your email address before continuing',
-            code: ERROR_CODES.EMAIL_NOT_VERIFIED,
+            message: resolved.policy === 'email'
+                ? 'You must verify your email address before continuing'
+                : 'You must verify your contact details before continuing',
+            code: verificationErrorCode(resolved.policy),
+            verification: state,
         });
     }
 
@@ -373,6 +385,16 @@ export class NestAuthAuthGuard implements CanActivate {
             request.mustChangePassword = userState?.mustChangePassword === true;
             // Surface email-verified state for checkEmailVerified().
             request.emailVerified = !!userState?.emailVerified;
+            // ...and the rest of what the contact-verification policy needs.
+            request.contactVerification = userState
+                ? {
+                    email: userState.hasEmail ? 'x' : null,
+                    phone: userState.hasPhone ? 'x' : null,
+                    emailVerified: userState.emailVerified === true,
+                    phoneVerified: userState.phoneVerified === true,
+                    createdAt: userState.createdAt,
+                }
+                : undefined;
 
             if (!userState || userState.isActive === false) {
                 if (isOptional) {

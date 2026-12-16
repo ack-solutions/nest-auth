@@ -56,6 +56,22 @@ Future<void> confirmEmail(NestAuthClient client, String code) => client.verifyEm
 
 Phone: `sendPhoneVerification()` / `verifyPhone(code: ...)`.
 
+With a backend verification policy (`registration.verification`), login / signup / `getSessionUserData()` carry a `VerificationState` (`required`, `policy`, `pending`, `missing`):
+
+```dart
+import 'package:nest_auth_flutter/nest_auth_flutter.dart';
+
+bool mustVerify(NestAuthController auth) => auth.requiresVerification;
+
+Future<void> confirm(NestAuthController auth, String code) =>
+    auth.verifyContact(auth.verification?.pending.first ?? 'email', code);
+
+Future<void> verifyWithoutSession(NestAuthClient client, AuthResponse signup, String code) async {
+  final token = signup.verification?.verificationToken;
+  await client.verifyEmail(code: code, verificationToken: token);
+}
+```
+
 ## Forgot / reset password
 
 ```dart

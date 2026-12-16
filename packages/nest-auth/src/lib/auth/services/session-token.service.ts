@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { verificationStateOf } from './verification.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Equal, IsNull, Repository } from 'typeorm';
 import { NestAuthUser } from '../../user/entities/user.entity';
@@ -168,6 +169,13 @@ export class SessionTokenService {
         // to the change-password screen (the guard is the actual enforcement).
         if (user?.mustChangePassword) {
             response.mustChangePassword = true;
+        }
+
+        // Contact-verification state, so the client can show its verification
+        // screen straight away (the guard is the actual enforcement).
+        const verification = verificationStateOf(config, user);
+        if (verification) {
+            response.verification = verification;
         }
 
         if (isRequiresMfa) {

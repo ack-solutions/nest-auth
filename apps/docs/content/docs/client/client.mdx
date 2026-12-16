@@ -136,8 +136,9 @@ await auth.switchTenant({ tenantId: 'tenant-acme' });
 
 | Method | Purpose |
 |---|---|
-| `sendEmailVerification(dto?)` | Send an email-verify code |
-| `verifyEmail(dto)` | Verify with the code |
+| `sendEmailVerification(dto?)` | Send an email-verify code. Without a session: `{ verificationToken }` (2.20.0) |
+| `verifyEmail(dto)` | Verify with the code (`{ code, verificationToken? }`) |
+| `onVerificationRequired(cb)` | *(2.20.0)* Fired with the `verification` state when the server says a contact must be verified: from login / signup / select-tenant / `getSessionUserData()` and from a 403. See [Contact verification](/docs/recipes/contact-verification) |
 | `sendPhoneVerification(dto?)` | Send an SMS code |
 | `verifyPhone(dto)` | Verify with the code |
 

@@ -6,6 +6,7 @@
 import { INestAuthRole } from './role';
 import type { INestAuthTenant, INestAuthUserAccess } from './tenant';
 import { INestAuthUser } from './user';
+import type { IVerificationState } from './verification';
 
 // OTP Type Enum
 export enum NestAuthOTPTypeEnum {
@@ -179,6 +180,8 @@ export type ISessionUserData<
 > = SerializedUser & Pick<INestAuthUser, 'id' | 'email' | 'phone' | 'emailVerifiedAt' | 'phoneVerifiedAt' | 'isMfaEnabled' | 'metadata'> & {
     roles?: Pick<INestAuthRole, 'id' | 'name' | 'guard'>[];
     permissions: string[];
+    /** Contact-verification state (see {@link IVerificationState}); present when a policy is set. */
+    verification?: IVerificationState;
 };
 
 // export interface ISessionUserData<SerializedUser = any> {
@@ -235,6 +238,12 @@ export interface IAuthResponse extends ITokenPair {
     defaultMfaMethod?: NestAuthMFAMethodEnum;
     /** True when the user must set a new password before using the app (admin-set temporary password). */
     mustChangePassword?: boolean;
+    /**
+     * The user's contact-verification state, when the deployment has a
+     * verification policy (`registration.verification`). `required: true` →
+     * show the verification screen before anything else.
+     */
+    verification?: IVerificationState;
 }
 
 export interface IAuthSession {

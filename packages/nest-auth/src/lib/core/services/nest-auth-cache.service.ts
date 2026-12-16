@@ -20,6 +20,17 @@ export interface CachedUserState {
     isActive: boolean;
     mustChangePassword: boolean;
     emailVerified: boolean;
+    /** Contact-verification policy inputs (2.20.0). Entries without them are re-read. */
+    phoneVerified: boolean;
+    hasEmail: boolean;
+    hasPhone: boolean;
+    /** Account creation time (ms), for `registration.verification.appliesFrom`. */
+    createdAt: number | null;
+}
+
+/** An entry cached by a version before 2.20.0 lacks the verification fields: treat it as a miss. */
+function isCurrentUserState(state: CachedUserState | null | undefined): state is CachedUserState {
+    return !!state && typeof state.hasEmail === 'boolean' && typeof state.phoneVerified === 'boolean';
 }
 
 /**
@@ -148,20 +159,25 @@ export class NestAuthCacheService {
             const hit = prefetched
                 ? prefetched.userState
                 : await this.cache.get<CachedUserState>(this.userStateKey(userId));
-            if (hit) return hit;
+            if (isCurrentUserState(hit)) return hit;
         }
 
         const user = await NestAuthUser.findOne({
             where: { id: userId },
-            select: ['id', 'isActive', 'mustChangePassword', 'emailVerifiedAt'],
+            select: ['id', 'isActive', 'mustChangePassword', 'emailVerifiedAt', 'phoneVerifiedAt', 'email', 'phone', 'createdAt'],
         });
 
         if (!user) return null;
 
+        const created = user.createdAt ? new Date(user.createdAt).getTime() : NaN;
         const state: CachedUserState = {
             isActive: user.isActive !== false,
             mustChangePassword: user.mustChangePassword === true,
             emailVerified: !!user.emailVerifiedAt,
+            phoneVerified: !!user.phoneVerifiedAt,
+            hasEmail: !!user.email,
+            hasPhone: !!user.phone,
+            createdAt: Number.isFinite(created) ? created : null,
         };
 
         if (this.enabled) {

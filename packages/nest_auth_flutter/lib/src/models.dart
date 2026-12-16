@@ -6,6 +6,55 @@ class TokenPair {
   const TokenPair({required this.accessToken, required this.refreshToken});
 }
 
+/// Where the user stands against the backend's contact-verification policy
+/// (`registration.verification`). Returned by login, signup, `selectLoginTenant`
+/// and `GET /auth/me`, and in the body of a `403 EMAIL_NOT_VERIFIED` /
+/// `VERIFICATION_REQUIRED`.
+class VerificationState {
+  /// The user must verify before using the app: show the verification screen.
+  final bool required;
+
+  /// `none`, `email`, `phone`, `any` or `all`.
+  final String policy;
+
+  /// Contacts (`email` / `phone`) the user has but hasn't verified.
+  final List<String> pending;
+
+  /// Contacts the policy needs that the user doesn't have: ask for them.
+  final List<String> missing;
+
+  /// Signup with `sendOnSignup`: contacts a code was just sent to.
+  final List<String> sent;
+
+  /// Signup without a session: pass it to the verification calls.
+  final String? verificationToken;
+
+  const VerificationState({
+    required this.required,
+    required this.policy,
+    this.pending = const [],
+    this.missing = const [],
+    this.sent = const [],
+    this.verificationToken,
+  });
+
+  static List<String> _list(dynamic v) =>
+      (v as List<dynamic>? ?? const []).map((e) => e.toString()).toList();
+
+  /// Null when [json] has no verification state.
+  static VerificationState? fromJson(dynamic json) {
+    if (json is! Map<String, dynamic>) return null;
+    return VerificationState(
+      required: json['required'] == true,
+      policy: json['policy']?.toString() ?? 'none',
+      pending: _list(json['pending']),
+      missing: _list(json['missing']),
+      sent: _list(json['sent']),
+      verificationToken: json['verificationToken'] as String?,
+    );
+  }
+}
+
 /// The serialized session user (`GET /auth/me`). The full payload is kept on
 /// [raw] so app-specific fields added via `getSessionUserData` hooks are
 /// available without a typed model.
@@ -13,12 +62,16 @@ class SessionUser {
   final String id;
   final String? email;
   final String? phone;
+
+  /// Contact-verification state; null when the backend has no policy.
+  final VerificationState? verification;
   final Map<String, dynamic> raw;
 
   const SessionUser({
     required this.id,
     this.email,
     this.phone,
+    this.verification,
     required this.raw,
   });
 
@@ -26,6 +79,7 @@ class SessionUser {
         id: json['id']?.toString() ?? '',
         email: json['email'] as String?,
         phone: json['phone'] as String?,
+        verification: VerificationState.fromJson(json['verification']),
         raw: json,
       );
 }
@@ -89,6 +143,9 @@ class AuthResponse {
   /// `trustDevice: true`. The client stores it and sends it on later sign-ins.
   final String? trustToken;
 
+  /// Contact-verification state (`required` → show the verification screen).
+  final VerificationState? verification;
+
   final Map<String, dynamic> raw;
 
   const AuthResponse({
@@ -100,6 +157,7 @@ class AuthResponse {
     this.selectionToken,
     this.selectionExpiresAt,
     this.trustToken,
+    this.verification,
     required this.raw,
   });
 
@@ -118,6 +176,7 @@ class AuthResponse {
             ? DateTime.tryParse(json['expiresAt'] as String)
             : null,
         trustToken: json['trustToken'] as String?,
+        verification: VerificationState.fromJson(json['verification']),
         raw: json,
       );
 }

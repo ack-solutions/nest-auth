@@ -57,6 +57,7 @@ import { LogoutService } from './logout.service';
 import { SessionTokenService } from './session-token.service';
 import { DisposableEmailService } from './disposable-email.service';
 import { LoginTenantDiscoveryService, type TenantDiscoveryMatch } from './login-tenant-discovery.service';
+import { VerificationService, verificationStateOf } from './verification.service';
 import { PasswordlessCodeRequestedEvent } from '../events/passwordless-code-requested.event';
 import { chain, omit, pick } from 'lodash';
 import { NestAuthRole } from '../../role/entities/role.entity';
@@ -108,6 +109,8 @@ export class AuthService {
         private readonly disposableEmail: DisposableEmailService,
 
         private readonly tenantDiscovery: LoginTenantDiscoveryService,
+
+        private readonly verificationService: VerificationService,
 
         @Inject(NEST_AUTH_TENANT_CONTEXT_SERVICE)
         private readonly tenantContext: ITenantContextService,
@@ -185,6 +188,24 @@ export class AuthService {
                 throw new InternalServerErrorException({
                     message: 'Phone or email authentication is not enabled',
                     code: ERROR_CODES.PROVIDER_NOT_FOUND,
+                });
+            }
+
+            // Contact-verification policy: refuse an account that could never
+            // meet it (e.g. no email under `require: 'email'`), rather than
+            // creating one that is blocked for good.
+            const signupVerification = verificationStateOf(this.authConfig, {
+                email: email ?? null,
+                phone: phone ?? null,
+                emailVerifiedAt: null,
+                phoneVerifiedAt: null,
+                createdAt: new Date(),
+            } as NestAuthUser);
+            if (signupVerification?.required && signupVerification.missing.length) {
+                throw new BadRequestException({
+                    message: `This sign-up needs ${signupVerification.missing.join(' and ')}.`,
+                    code: ERROR_CODES.CONTACT_REQUIRED,
+                    missing: signupVerification.missing,
                 });
             }
 
@@ -276,21 +297,38 @@ export class AuthService {
 
             this.debugLogger.logFunctionExit('signup', 'AuthService', { userId: user.id, isRequiresMfa });
 
+            // `registration.verification.sendOnSignup`: the account is committed
+            // first, so a delivery failure can't fail or repeat the signup.
+            const sent = await this.verificationService.sendOnSignup(authUser, email ? 'email' : 'phone', tenantId);
+
             // Check if auto-login after signup is disabled
             const autoLoginAfterSignup = this.authConfig.registration?.autoLoginAfterSignup !== false; // default: true
 
             if (!autoLoginAfterSignup) {
                 // Return success message without tokens - user must login separately
-                return {
+                const response: any = {
                     message: 'Account created successfully. Please login.',
                     accessToken: '',
                     refreshToken: '',
                     isRequiresMfa: false,
-                } as any;
+                };
+                const verification = this.verificationService.stateOf(authUser);
+                if (verification) {
+                    // No session to verify with: hand out a short-lived token for it.
+                    if (verification.required && verification.pending.length) {
+                        verification.verificationToken = await this.verificationService.issueVerificationToken(authUser.id, { tenantId });
+                    }
+                    response.verification = { ...verification, ...(sent.length ? { sent } : {}) };
+                }
+                return response;
             }
 
             // Build default response with tokens (auto-login enabled)
-            return this.generateAuthResponse(authUser, session, tokens, isRequiresMfa, undefined);
+            const response = await this.generateAuthResponse(authUser, session, tokens, isRequiresMfa, undefined);
+            if (response.verification && sent.length) {
+                response.verification = { ...response.verification, sent };
+            }
+            return response;
 
         } catch (error) {
             this.debugLogger.logError(error, 'signup', { email: input.email, phone: input.phone });
@@ -1116,11 +1154,13 @@ export class AuthService {
             serializedUser = await config.user.getSessionUserData(user);
         } 
         
+        const verification = verificationStateOf(config, user);
         return {
             ...pick(user, ['id', 'email', 'phone', 'emailVerifiedAt', 'phoneVerifiedAt','isMfaEnabled', 'metadata', 'mustChangePassword']),
             ...(serializedUser || {}),
             roles: userRoles,
             permissions,
+            ...(verification ? { verification } : {}),
         };
     }
 

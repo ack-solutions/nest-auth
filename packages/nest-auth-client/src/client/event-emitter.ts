@@ -1,3 +1,4 @@
+import type { IVerificationState } from '@ackplus/nest-auth-contracts';
 /**
  * Simple event emitter for auth events
  */
@@ -112,6 +113,13 @@ export interface AuthEvents {
     /** Session data was refreshed */
     sessionVerified: void;
     refreshSessionData: void;
+    /**
+     * The server says the user must verify a contact first
+     * (`registration.verification`): from login / signup / select-tenant /
+     * `getSessionUserData()`, or a request blocked with `403 EMAIL_NOT_VERIFIED`
+     * / `VERIFICATION_REQUIRED`. Show the verification screen.
+     */
+    verificationRequired: IVerificationState;
 }
 
 /**

@@ -70,7 +70,9 @@ A recovery code is a **backup authenticator** — there are two ways to use one:
 - **`POST /auth/mfa/verify-recovery-code`** (recommended) — redeem a code to **complete the sign-in**, exactly like `mfa/verify`. MFA stays enabled and your enrolled factors are untouched; you're returned a full session. The now-verified session can enrol a fresh authenticator via `setup-totp` **inline** — no second sign-in. This is what GitHub/Google do. The client SDKs expose `verifyRecoveryCode({ code, trustDevice? })`. Emits `MFA_RECOVERY_CODE_USED` (alert the owner). Codes are single-use.
 - **`POST /auth/mfa/reset-totp`** — the destructive path: deletes every TOTP secret and consumes the code. If **no other verified method remains** (a TOTP-only user with no email/SMS), MFA is turned **off** so they can sign in with just their password and re-enrol — never left "enabled with zero methods" (which would lock them out). If a verified email/SMS method survives, MFA stays on.
 
-> Set `mfa.requireVerifiedContactForEnrollment: true` to only allow enrolling a new authenticator when the user has a verified email or phone, so an abandoned enrolment can't strand the account.
+> Set `mfa.requireVerifiedContactForEnrollment: true` to only allow enrolling a new authenticator when the user has a verified email or phone, so an abandoned enrolment can't strand the account. *Since 2.20.0* it also covers turning MFA on: email MFA counts only once the email is verified, and SMS only once the phone is. Users who already have MFA on keep their challenge. See [Contact verification](/docs/recipes/contact-verification#5-mfa-only-on-verified-contacts).
+>
+> *Also since 2.20.0:* an email or SMS MFA code works only for the channel and address it was sent to, the login challenge offers only channels the user can receive, and `mfa.required` users get the method list on login.
 
 The [MFA recovery codes recipe](/docs/recipes/mfa-recovery-codes) covers the UX in detail.
 

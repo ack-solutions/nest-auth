@@ -28,6 +28,7 @@ export * from './services/auth.service';
 export * from './services/mfa.service';
 export * from './services/password.service';
 export * from './services/verification.service';
+export * from './services/verification-policy';
 export * from './services/otp-flow.service';
 export * from './services/logout.service';
 export * from './services/session-token.service';

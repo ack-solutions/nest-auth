@@ -85,6 +85,12 @@ registration?: {
   requireInvitation?: boolean;          // default: false
   autoLoginAfterSignup?: boolean;       // default: true
   collectProfileFields?: IRegistrationCollectProfileField[];
+  requireVerifiedEmail?: boolean;       // default: false — same as verification.require: 'email'
+  verification?: {                      // 2.20.0 — see recipes/contact-verification
+    require?: 'none' | 'email' | 'phone' | 'any' | 'all';  // default: 'none'
+    appliesFrom?: Date | string;        // accounts created earlier aren't required to verify
+    sendOnSignup?: boolean;             // default: false
+  };
 };
 ```
 

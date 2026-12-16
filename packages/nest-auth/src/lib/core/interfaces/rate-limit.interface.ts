@@ -7,6 +7,8 @@ export type RateLimitBucket =
     | 'forgotPassword'
     | 'verifyOtp'
     | 'passwordlessSend'
+    /** `send-email-verification` / `send-phone-verification` (2.20.0). */
+    | 'verificationSend'
     | 'mfaVerify'
     | 'adminLogin'
     | 'adminReset';

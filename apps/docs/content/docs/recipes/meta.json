@@ -24,6 +24,7 @@
     "ip-allowlist-guard",
     "account-suspension",
     "force-password-change",
+    "contact-verification",
     "---MFA & devices---",
     "mfa-recovery-codes",
     "remember-this-device",

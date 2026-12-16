@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { AuthStatus } from '@ackplus/nest-auth-client';
-import { decideAuthGuard, decideGuestGuard, decideAccessGuard } from '../../src/guards/guard-decision';
+import { decideAuthGuard, decideGuestGuard, decideAccessGuard, decideVerificationGuard } from '../../src/guards/guard-decision';
 
 const S = (status: AuthStatus, isLoading = false) => ({ status, isLoading });
 
@@ -61,5 +61,21 @@ describe('RequireRole / RequirePermission decision', () => {
     });
     it('loading renders loading, never denies', () => {
         expect(decideAccessGuard(S('loading', true), false)).toEqual({ outcome: 'loading', fireCallback: false });
+    });
+});
+
+describe('RequireVerification decision', () => {
+    it('a signed-in user who must verify gets the verification screen', () => {
+        expect(decideVerificationGuard(S('authenticated'), true)).toEqual({ outcome: 'deny', fireCallback: true });
+    });
+    it('nothing to verify renders children', () => {
+        expect(decideVerificationGuard(S('authenticated'), false)).toEqual({ outcome: 'children', fireCallback: false });
+    });
+    it('UNKNOWN or loading never shows the verification screen', () => {
+        expect(decideVerificationGuard(S('unknown'), true)).toEqual({ outcome: 'loading', fireCallback: false });
+        expect(decideVerificationGuard(S('loading', true), true)).toEqual({ outcome: 'loading', fireCallback: false });
+    });
+    it('signed out is not its concern (AuthGuard handles it)', () => {
+        expect(decideVerificationGuard(S('unauthenticated'), true)).toEqual({ outcome: 'children', fireCallback: false });
     });
 });

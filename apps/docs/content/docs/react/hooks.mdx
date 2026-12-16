@@ -106,6 +106,19 @@ const canRead = useHasPermission('orders.read');
 const canEdit = useHasPermission(['orders.read', 'orders.write'], true);
 ```
 
+## `useVerification()`
+
+*Since 2.20.0.* The signed-in user's contact-verification state (the backend's `registration.verification`), with the actions to complete it.
+
+```tsx
+const { state, required, pending, missing, send, verify } = useVerification();
+// required → show the verification screen; pending: ['email'] | ['phone'] | …
+await send('email');                                  // or send('phone', { verificationToken }) with no session
+await verify('email', code);                          // the session data (and this state) refresh afterwards
+```
+
+Pair it with [`<RequireVerification>`](/docs/react/guards#requireverification). See [Contact verification](/docs/recipes/contact-verification).
+
 ## Re-render behavior
 
 Each hook subscribes to its own slice of context. `useUser()` re-renders when `sessionData` changes; `useHasRole('admin')` re-renders when the user's roles change. Components that only need a boolean don't re-render on token refresh.

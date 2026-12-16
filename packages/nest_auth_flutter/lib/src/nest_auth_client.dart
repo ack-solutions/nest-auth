@@ -317,36 +317,52 @@ class NestAuthClient {
 
   // --- Email / phone verification --------------------------------------------
 
-  /// Send an email-verification code to the signed-in user.
-  Future<Map<String, dynamic>> sendEmailVerification({String? tenantId}) =>
+  /// Send an email-verification code. Signed in, or with no session by
+  /// passing [verificationToken] (from signup's `verification`, or your
+  /// server's `VerificationService.issueVerificationToken`).
+  Future<Map<String, dynamic>> sendEmailVerification({
+    String? tenantId,
+    String? verificationToken,
+  }) =>
       _send('POST', _sendEmailVerificationPath, auth: true, body: {
         if (tenantId != null) 'tenantId': tenantId,
+        if (verificationToken != null) 'verificationToken': verificationToken,
       });
 
-  /// Verify the email with the received `code`.
+  /// Verify the email with the received `code` (see [sendEmailVerification]
+  /// for [verificationToken]).
   Future<Map<String, dynamic>> verifyEmail({
     required String code,
     String? tenantId,
+    String? verificationToken,
   }) =>
       _send('POST', _verifyEmailPath, auth: true, body: {
         'code': code,
         if (tenantId != null) 'tenantId': tenantId,
+        if (verificationToken != null) 'verificationToken': verificationToken,
       });
 
-  /// Send a phone-verification SMS to the signed-in user.
-  Future<Map<String, dynamic>> sendPhoneVerification({String? tenantId}) =>
+  /// Send a phone-verification SMS (see [sendEmailVerification] for
+  /// [verificationToken]).
+  Future<Map<String, dynamic>> sendPhoneVerification({
+    String? tenantId,
+    String? verificationToken,
+  }) =>
       _send('POST', _sendPhoneVerificationPath, auth: true, body: {
         if (tenantId != null) 'tenantId': tenantId,
+        if (verificationToken != null) 'verificationToken': verificationToken,
       });
 
   /// Verify the phone with the received `code`.
   Future<Map<String, dynamic>> verifyPhone({
     required String code,
     String? tenantId,
+    String? verificationToken,
   }) =>
       _send('POST', _verifyPhonePath, auth: true, body: {
         'code': code,
         if (tenantId != null) 'tenantId': tenantId,
+        if (verificationToken != null) 'verificationToken': verificationToken,
       });
 
   // --- Multi-tenancy ----------------------------------------------------------

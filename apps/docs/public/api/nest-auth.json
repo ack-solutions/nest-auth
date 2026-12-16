@@ -4710,6 +4710,74 @@
           "password"
         ]
       },
+      "VerificationStateDto": {
+        "type": "object",
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "The policy applies to this user and is not met yet: show the verification screen.",
+            "example": true
+          },
+          "policy": {
+            "type": "string",
+            "enum": [
+              "none",
+              "email",
+              "phone",
+              "any",
+              "all"
+            ],
+            "example": "email"
+          },
+          "pending": {
+            "type": "array",
+            "description": "Contacts the user has but has not verified, that the policy counts.",
+            "example": [
+              "email"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "phone"
+              ]
+            }
+          },
+          "missing": {
+            "type": "array",
+            "description": "Contacts the policy needs that the user does not have (your app must collect them).",
+            "example": [],
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "phone"
+              ]
+            }
+          },
+          "sent": {
+            "type": "array",
+            "description": "Signup with `sendOnSignup`: the contacts a code was just sent to.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "email",
+                "phone"
+              ]
+            }
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "Signup without a session: token for `send-*-verification` / `verify-*` without one. Short-lived, bound to this user and contact."
+          }
+        },
+        "required": [
+          "required",
+          "policy",
+          "pending",
+          "missing"
+        ]
+      },
       "LoginTenantOptionDto": {
         "type": "object",
         "properties": {
@@ -4766,6 +4834,14 @@
             "type": "boolean",
             "description": "True when the user must set a new password before using the app (e.g. an admin-set temporary password). Route them to the change-password screen.",
             "example": false
+          },
+          "verification": {
+            "description": "Contact-verification state, when `registration.verification` (or `requireVerifiedEmail`) is set.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VerificationStateDto"
+              }
+            ]
           },
           "mfaMethods": {
             "type": "array",
@@ -5911,6 +5987,10 @@
             "type": "string",
             "description": "Tenant ID for multi-tenant applications",
             "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "Act without a session: the `verificationToken` from signup (no auto-login) or from `VerificationService.issueVerificationToken()`. Bound to the user and their current contact."
           }
         }
       },
@@ -5941,6 +6021,10 @@
             "type": "string",
             "description": "Tenant ID for multi-tenant applications",
             "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "Act without a session: the `verificationToken` from signup (no auto-login) or from `VerificationService.issueVerificationToken()`. Bound to the user and their current contact."
           }
         },
         "required": [
@@ -5967,6 +6051,10 @@
             "type": "string",
             "description": "Tenant ID for multi-tenant applications",
             "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "Act without a session: the `verificationToken` from signup (no auto-login) or from `VerificationService.issueVerificationToken()`. Bound to the user and their current contact."
           }
         }
       },
@@ -5997,6 +6085,10 @@
             "type": "string",
             "description": "Tenant ID for multi-tenant applications",
             "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "Act without a session: the `verificationToken` from signup (no auto-login) or from `VerificationService.issueVerificationToken()`. Bound to the user and their current contact."
           }
         },
         "required": [

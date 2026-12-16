@@ -9,7 +9,31 @@ import {
     INestAuthUserAccess,
     ILoginTenantOption,
     ILoginTenantSelectionResponse,
+    IVerificationState,
+    VerificationContact,
+    VerificationPolicy,
 } from '@ackplus/nest-auth-contracts';
+
+/** Contact-verification state (`registration.verification`). */
+export class VerificationStateDto implements IVerificationState {
+    @ApiProperty({ description: 'The policy applies to this user and is not met yet: show the verification screen.', example: true })
+    required: boolean;
+
+    @ApiProperty({ enum: ['none', 'email', 'phone', 'any', 'all'], example: 'email' })
+    policy: VerificationPolicy;
+
+    @ApiProperty({ description: 'Contacts the user has but has not verified, that the policy counts.', enum: ['email', 'phone'], isArray: true, example: ['email'] })
+    pending: VerificationContact[];
+
+    @ApiProperty({ description: 'Contacts the policy needs that the user does not have (your app must collect them).', enum: ['email', 'phone'], isArray: true, example: [] })
+    missing: VerificationContact[];
+
+    @ApiPropertyOptional({ description: 'Signup with `sendOnSignup`: the contacts a code was just sent to.', enum: ['email', 'phone'], isArray: true })
+    sent?: VerificationContact[];
+
+    @ApiPropertyOptional({ description: 'Signup without a session: token for `send-*-verification` / `verify-*` without one. Short-lived, bound to this user and contact.' })
+    verificationToken?: string;
+}
 
 /**
  * Authentication tokens response
@@ -119,6 +143,12 @@ export class AuthWithTokensResponseDto extends AuthTokensResponseDto implements 
         example: false,
     })
     mustChangePassword?: boolean;
+
+    @ApiPropertyOptional({
+        type: VerificationStateDto,
+        description: 'Contact-verification state, when `registration.verification` (or `requireVerifiedEmail`) is set.',
+    })
+    verification?: VerificationStateDto;
 
     @ApiPropertyOptional({
         description: 'Available MFA methods when isRequiresMfa is true',

@@ -3,11 +3,30 @@ title: Upgrading within v2
 description: Upgrading within the v2 line — additive/non-breaking minors, plus the 2.8.0 and 2.19.0 security releases, which change a few defaults.
 ---
 
-Within the v2 line, upgrades are **additive and non-breaking** — new features are opt-in and don't change existing behaviour. The exceptions are **`2.8.0`** and **`2.19.0`**, security releases that change a few defaults; those are called out below.
+Within the v2 line, upgrades are **additive and non-breaking** — new features are opt-in and don't change existing behaviour. The exceptions are **`2.8.0`**, **`2.19.0`** and **`2.20.0`**, security releases that change a few defaults; those are called out below.
 
 > Upgrading across the **v1 → v2** major instead? That's a separate, larger jump — see the [v1 → v2 migration guide](/docs/migration).
 
 Whatever version you land on, keep **every** `@ackplus/nest-auth-*` package on the **same** version (plus `nest_auth_flutter` if you use it). Mixing versions — e.g. an old `-contracts` with a new core — is the only thing that reliably bites within v2.
+
+## 2.19.x → 2.20.0 — contact verification
+
+No code change and no database migration are required. The new options (`registration.verification`, the `tenant.discoverOnLogin` follow-ups) are all off by default. A few behaviours change for security:
+
+| What changes | Before | After |
+| --- | --- | --- |
+| `UserService.updateUser()` (and the admin console) changes an email / phone | the verified flag carried over to the new address | the new address is unverified, unless the update sets `emailVerifiedAt` / `phoneVerifiedAt` itself |
+| A verification or email / SMS MFA code | worked whatever the email / phone was | works only for the contact it was sent to; an email MFA code can't be entered as an SMS code |
+| Codes issued **before** the upgrade | — | aren't accepted after it: the user asks for a new one (they expire in 10 minutes anyway) |
+| `requireVerifiedEmail: true` and a signup without an email | account created, then blocked for good | refused: `400 CONTACT_REQUIRED` |
+| `mfa.requireVerifiedContactForEnrollment: true` | guarded authenticator setup only | also guards turning MFA on (email / SMS must be verified); users who already have MFA on are unaffected |
+| `mfa.required` user who never turned MFA on | `mfaMethods: []` on login | the methods they can use |
+| Login MFA challenge | listed SMS / email even without a phone / email | only channels the user can receive |
+| `send-email-verification` / `verify-email` / `send-phone-verification` / `verify-phone` | session only | session **or** `verificationToken`; rate-limited (`verificationSend` / `verifyOtp`) when `security.rateLimit` is on |
+
+If you cache the auth state in Redis, entries written by 2.19 are re-read once (they lack the new fields). Nothing to do.
+
+Turning the verification policy on for a running app: set `registration.verification.appliesFrom` to that day so existing accounts aren't blocked. See [Contact verification](/docs/recipes/contact-verification).
 
 ## 2.18.x → 2.19.0 — sessions follow every change
 
@@ -110,7 +129,7 @@ Everything below defaults to **OFF**; upgrading changes nothing until you enable
 | **CSRF protection** for cookie-authenticated, state-changing requests (double-submit token; **required** if `cookieOptions.sameSite: 'none'`) | `security.csrf.enabled: true` (optionally `security.csrf.allowedOrigins: ['https://app.example.com']`). The admin SPA already echoes the token. |
 | **Rate limiting** on sensitive endpoints (login, signup, forgot-password, OTP send/verify, MFA verify) | `security.rateLimit.enabled: true` (tune `security.rateLimit.buckets`; supply `security.rateLimit.store` for multi-instance). |
 | **Password strength policy + HIBP breach check**, enforced at every password-set path | `password.policy.enabled: true` — add `password.policy.checkBreached: true` for the Have-I-Been-Pwned k-anonymity lookup; tune `minLength` / `blocklist` / `blockContainsIdentifier`. |
-| **Email-verification gating** — hard-block unverified users from guarded routes | `registration.requireVerifiedEmail: true` (exempt your own routes with `@SkipEmailVerification()`). |
+| **Email-verification gating** — hard-block unverified users from guarded routes | `registration.requireVerifiedEmail: true` (exempt your own routes with `@SkipEmailVerification()`). Since 2.20.0: `registration.verification` for phone / either / both, with `appliesFrom` — see [Contact verification](/docs/recipes/contact-verification). |
 | **Soft account lockout** after repeated failed logins | `security.lockout.enabled: true` (tune `maxFailedAttempts` / `window` / `lockDuration`). |
 | **CAPTCHA** on abuse-prone routes (signup, forgot-password) | `security.captcha.enabled: true` **and** supply `security.captcha.verify` (Turnstile / hCaptcha / reCAPTCHA siteverify). |
 | **Disposable / throwaway email-domain blocking** at sign-up (DB-backed, ~8k default list, managed from the console) | `emailAuth.disposable.enabled: true` (`mode: 'block'` rejects, `'flag'` emits an event; add `allowlist: [...]`). Seed the list from the admin console's **Blocked Emails** page. |

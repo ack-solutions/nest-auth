@@ -49,6 +49,10 @@ export const AUTH_ERROR_CODES = {
     ACCOUNT_SUSPENDED: 'ACCOUNT_SUSPENDED',
     ACCOUNT_INACTIVE: 'ACCOUNT_INACTIVE',
     EMAIL_NOT_VERIFIED: 'EMAIL_NOT_VERIFIED',
+    /** The contact-verification policy (`registration.verification`) isn't met: phone, `any` or `all`. Body carries `verification`. */
+    VERIFICATION_REQUIRED: 'VERIFICATION_REQUIRED',
+    /** Signup without a contact the verification policy needs (e.g. no email under `require: 'email'`). */
+    CONTACT_REQUIRED: 'CONTACT_REQUIRED',
     SOCIAL_EMAIL_NOT_VERIFIED: 'SOCIAL_EMAIL_NOT_VERIFIED',
 
     // CSRF (cookie-authenticated state-changing requests)
@@ -162,6 +166,8 @@ export const VALIDATION_ERROR_CODES = {
 
 // OTP Error Codes
 export const OTP_ERROR_CODES = {
+    /** A `verificationToken` (verify without a session) is invalid, expired, or its email/phone changed since it was issued. */
+    VERIFICATION_TOKEN_INVALID: 'VERIFICATION_TOKEN_INVALID',
     OTP_INVALID: 'OTP_INVALID',
     OTP_EXPIRED: 'OTP_EXPIRED',
     OTP_ALREADY_USED: 'OTP_ALREADY_USED',
