@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.20.0
+
+- **Added contact verification** (backend `registration.verification`):
+  `VerificationState` (`required`, `policy`, `pending`, `missing`, `sent`,
+  `verificationToken`) on `AuthResponse.verification` and
+  `SessionUser.verification`; `NestAuthController.requiresVerification`,
+  `verification` and `verifyContact('email' | 'phone', code)`.
+- **Added** an optional `verificationToken` on `sendEmailVerification`,
+  `verifyEmail`, `sendPhoneVerification` and `verifyPhone`, to verify without a
+  session (e.g. after a signup that returned no tokens).
+- **Fixed:** "remember this device" now works. The trust token is stored and
+  sent back.
+- **Added** `forgotPassword(tenantId:)` and `LoginTenantOption.metadata`.
+
 ## 2.19.0
 
 - **Added tenant selection at sign-in** (backend `tenant.discoverOnLogin`, ISOLATED mode):

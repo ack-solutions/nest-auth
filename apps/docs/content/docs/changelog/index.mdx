@@ -5,14 +5,18 @@ description: What's new in each release of @ackplus/nest-auth.
 
 All packages release together at the same version: the five npm packages
 (`@ackplus/nest-auth`, `-client`, `-react`, `-react-native`, `-contracts`) plus
-`nest_auth_flutter` on pub.dev. **Current stable: `2.19.0`.**
+`nest_auth_flutter` on pub.dev. **Current stable: `2.20.0`.**
 
 - Upgrading from **v1**? Follow the **[v1 → v2 migration guide](/docs/migration)**.
 - Upgrading **within v2** (e.g. `2.0.x` → `2.2.x`)? It's additive/non-breaking — see **[Upgrading within v2](/docs/migration/within-v2)**. Bump every package to the same version.
 
 ---
 
-## Unreleased (next: 2.20.0) — sign-in without a tenant, follow-ups
+## 2.20.0 — contact verification for email and phone; sign-in without a tenant, follow-ups
+
+Upgrading? A few security fixes change behaviour (a contact change clears its verified flag; codes are bound to their contact): see [2.19.x → 2.20.0](/docs/migration/within-v2#219x--2200--contact-verification).
+
+### Sign-in without a tenant: follow-ups (issues [#18](https://github.com/ack-solutions/nest-auth/issues/18)–[#24](https://github.com/ack-solutions/nest-auth/issues/24))
 
 All new options are on `tenant.discoverOnLogin` and **off by default**; nothing changes until you set them. See [signing in without naming the tenant](/docs/recipes/tenant-login-isolated#sign-in-without-naming-the-tenant).
 

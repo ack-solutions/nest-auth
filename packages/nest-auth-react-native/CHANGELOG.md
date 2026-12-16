@@ -1,5 +1,15 @@
 # @ackplus/nest-auth-react-native
 
+## 2.19.1
+
+### Patch Changes
+
+- Updated dependencies [8ffbc09]
+- Updated dependencies [2a52243]
+  - @ackplus/nest-auth-contracts@2.20.0
+  - @ackplus/nest-auth-client@2.20.0
+  - @ackplus/nest-auth-react@2.20.0
+
 ## 2.19.0
 
 ### Minor Changes

@@ -1,5 +1,18 @@
 # @ackplus/nest-auth-react
 
+## 2.20.0
+
+### Minor Changes
+
+- 8ffbc09: Contact verification (#26–#30): `registration.verification` policy (`none` / `email` / `phone` / `any` / `all`, `appliesFrom`, `sendOnSignup`); one `verification` state on login, signup, select-tenant, `/auth/me`, the 403 and client-config; verification without a session through a short-lived `verificationToken`; `mfa.requireVerifiedContactForEnrollment` also guards turning MFA on. Clients: `onVerificationRequired`, React / React Native `useVerification` + `<RequireVerification>`, Flutter `VerificationState`. Security fixes: changing an email / phone clears its verified flag; verification and MFA codes are bound to the contact they were sent to.
+- 2a52243: `tenant.discoverOnLogin` follow-ups (#18–#24), all opt-in: `reportInactive` (ACCOUNT_INACTIVE / TENANT_INACTIVE / MEMBERSHIP_INACTIVE after a proven sign-in), `resolveGuard` (server-chosen guard, GUARD_MISMATCH), `describeTenants` (metadata on each tenant option), `matchSocialByEmail` (first social sign-in by verified email, links, never creates), `passwordReset` (forgot password without the tenant, one code, reset token per tenant). `TENANT_DISCOVERY_CAPPED` event and `LoginTenantDiscoveryService.countLoginTenants()`. Flutter: "remember this device" now works (trust token stored and sent), `forgotPassword(tenantId)`, `LoginTenantOption.metadata`.
+
+### Patch Changes
+
+- Updated dependencies [8ffbc09]
+- Updated dependencies [2a52243]
+  - @ackplus/nest-auth-client@2.20.0
+
 ## 2.19.0
 
 ### Minor Changes
