@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/invite/check'
+description: '`invite.enabled` only. Proves the key for the email / phone it was sent to and returns a short-lived `acceptanceToken`. A wrong key answers `INVITE_INVALID` and counts as a wrong try; after `invite...'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Check an invite key
+
+<EndpointDocs method="post" path="/auth/invite/check" />

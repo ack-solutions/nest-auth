@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/invite/accept'
+description: '`invite.enabled` only. Finishes the invite with the `acceptanceToken`: creates the account if needed, marks the invited address verified, sets the `password` when `requiresPassword` was true, adds ...'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Accept an invite
+
+<EndpointDocs method="post" path="/auth/invite/accept" />

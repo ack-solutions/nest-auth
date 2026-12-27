@@ -253,6 +253,22 @@ Future<Map<String, dynamic>> changePassword({
 
 The device that changes the password stays signed in; every other session of the user is signed out and gets `401 SESSION_REVOKED` on its next request (since 2.19.0 — set `password.revokeSessionsOnChange` on the server to `'all'` or `'none'` to change that).
 
+## Accepting an invite
+
+*Since 2.21.0, with the backend's `invite.enabled`.* The invitation carries a key (a link token, or a short code the member types):
+
+```dart
+final invite = await auth.client.checkInvite(email: email, key: key);
+// invite.requiresPassword, invite.roles, invite.invitedBy, invite.expiresAt
+await auth.acceptInvite(
+  acceptanceToken: invite.acceptanceToken,
+  password: invite.requiresPassword ? password : null,
+);
+// auth.isAuthenticated == true
+```
+
+A wrong key throws `NestAuthException` with code `INVITE_INVALID`; `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED` and `INVITE_LOCKED` say why a right key no longer works. See [Inviting members](/docs/recipes/inviting-members).
+
 ## Email verification
 
 Two steps: send a verification code to the signed-in user's email, then verify the code they enter.

@@ -148,6 +148,22 @@ class NestAuthController extends ChangeNotifier {
         return res;
       });
 
+  /// Accept an invite (token from `client.checkInvite`) and sign the member in.
+  Future<AuthResponse> acceptInvite({
+    required String acceptanceToken,
+    String? password,
+  }) =>
+      _runWith(() async {
+        final res = await client.acceptInvite(
+          acceptanceToken: acceptanceToken,
+          password: password,
+        );
+        if (!res.isRequiresMfa) {
+          await _loadUser(notify: false);
+        }
+        return res;
+      });
+
   /// Log out and transition to [AuthStatus.unauthenticated].
   Future<void> logout() => _run(() async {
         await client.logout();

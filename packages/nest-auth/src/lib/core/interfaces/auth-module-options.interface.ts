@@ -414,11 +414,38 @@ export interface IAuthorizationHooks {
     liveSessionRoles?: boolean | { ttl?: string | number };
 }
 
+/** See {@link IAuthModuleOptions.invite}. */
+export interface IInviteOptions {
+    enabled?: boolean;
+    /** How long an invite stays open. Default `'48h'`. */
+    expiresIn?: string | number;
+    /** Wrong keys allowed before the invite locks. Default 5. */
+    maxAttempts?: number;
+    /**
+     * `'token'` (default): a long random key for a link.
+     * `'code'`: a short key the person types, shaped `XXXX-XXXX`.
+     */
+    keyFormat?: 'token' | 'code';
+    /**
+     * `'password'` (default): accepting sets a password, unless the account
+     * already has one. `'passwordless'`: no password is set; the member signs in
+     * afterwards with your passwordless method (OTP, social…).
+     */
+    acceptWith?: 'password' | 'passwordless';
+    /**
+     * Create the account only when the invite is accepted, so unused invites
+     * leave no empty accounts. Default `false` (the account is created when the
+     * invite is issued, as before).
+     */
+    createUserOnAccept?: boolean;
+}
+
 /**
  * Audit event structure
  */
 export interface IAuthAuditEvent {
-    type: 'login' | 'login_failed' | 'logout' | 'signup' | 'password_change' | 'mfa_enable' | 'mfa_disable' | 'session_revoke';
+    type: 'login' | 'login_failed' | 'logout' | 'signup' | 'password_change' | 'mfa_enable' | 'mfa_disable' | 'session_revoke'
+        | 'invite_created' | 'invite_resent' | 'invite_revoked' | 'invite_accepted' | 'invite_locked';
     userId?: string;
     ip?: string;
     userAgent?: string;
@@ -842,6 +869,20 @@ export interface IAuthModuleOptions {
          */
         revokeSessionsOnChange?: 'others' | 'all' | 'none';
     };
+
+    /**
+     * Invite records (2.21.0). Off by default: `InviteService.inviteUser` then
+     * works as before (a set-password token on `USER_INVITED`, no record).
+     *
+     * With `enabled: true` every invite is a row in `nest_auth_invites` with a
+     * one-time key (only its hash is stored), an expiry and a limit on wrong
+     * keys; it can be listed, revoked and sent again; and the member accepts it
+     * through `POST /auth/invite/check` then `POST /auth/invite/accept`, which
+     * signs them in. Needs the `nest_auth_invites` table (add a migration when
+     * you don't use `synchronize`).
+     */
+    invite?: IInviteOptions;
+
 
     /**
      * Platform access configuration.

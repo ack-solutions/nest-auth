@@ -118,6 +118,21 @@ export function usePasswordReset() {
 
 The request step answers the same way whether or not the account exists; keep the UI message neutral. An invited user sets their first password with the same `resetPassword({ token, newPassword })`, using the token from the invitation link.
 
+When the backend uses invite records (`invite.enabled`), the invitation carries a key instead, and accepting signs the member in:
+
+```tsx
+import { useNestAuth } from '@ackplus/nest-auth-react';
+
+export function useAcceptInvite() {
+  const { checkInvite, acceptInvite } = useNestAuth();
+  return async (email: string, key: string, password?: string) => {
+    const invite = await checkInvite({ email, key }); // throws INVITE_INVALID / _EXPIRED / _USED / _REVOKED / _LOCKED
+    if (invite.requiresPassword && !password) return invite; // show the password field, then call again
+    return acceptInvite({ acceptanceToken: invite.acceptanceToken, password: invite.requiresPassword ? password : undefined });
+  };
+}
+```
+
 ## Passwordless (one-time code)
 
 ```tsx

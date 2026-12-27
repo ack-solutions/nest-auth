@@ -134,3 +134,15 @@ export type {
     INestAuthTenant,
     INestAuthUserAccess,
 } from './tenant';
+
+// Invites (from invite.ts)
+export type {
+    InviteKeyFormat,
+    InviteAcceptWith,
+    InviteStatus,
+    IInvite,
+    IInviteRequest,
+    IInviteCheckRequest,
+    IInviteCheckResponse,
+    IInviteAcceptRequest,
+} from './invite';

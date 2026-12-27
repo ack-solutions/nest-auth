@@ -55,6 +55,56 @@ class VerificationState {
   }
 }
 
+/// The answer to `NestAuthClient.checkInvite`: the invite is valid, and this
+/// is what accepting it needs.
+class InviteCheck {
+  /// Pass to `acceptInvite`. Short-lived.
+  final String acceptanceToken;
+
+  /// `password` or `passwordless`.
+  final String acceptWith;
+
+  /// Accepting must include a password.
+  final bool requiresPassword;
+  final String? email;
+  final String? phone;
+  final String? tenantId;
+  final String? invitedBy;
+
+  /// Role names the member gets on acceptance.
+  final List<String> roles;
+  final DateTime? expiresAt;
+  final Map<String, dynamic> metadata;
+
+  const InviteCheck({
+    required this.acceptanceToken,
+    required this.acceptWith,
+    required this.requiresPassword,
+    this.email,
+    this.phone,
+    this.tenantId,
+    this.invitedBy,
+    this.roles = const [],
+    this.expiresAt,
+    this.metadata = const {},
+  });
+
+  factory InviteCheck.fromJson(Map<String, dynamic> json) => InviteCheck(
+        acceptanceToken: json['acceptanceToken']?.toString() ?? '',
+        acceptWith: json['acceptWith']?.toString() ?? 'password',
+        requiresPassword: json['requiresPassword'] == true,
+        email: json['email'] as String?,
+        phone: json['phone'] as String?,
+        tenantId: json['tenantId'] as String?,
+        invitedBy: json['invitedBy'] as String?,
+        roles: (json['roles'] as List<dynamic>? ?? const [])
+            .map((r) => (r is Map ? r['name'] : r).toString())
+            .toList(),
+        expiresAt: DateTime.tryParse(json['expiresAt']?.toString() ?? ''),
+        metadata: (json['metadata'] as Map?)?.cast<String, dynamic>() ?? const {},
+      );
+}
+
 /// The serialized session user (`GET /auth/me`). The full payload is kept on
 /// [raw] so app-specific fields added via `getSessionUserData` hooks are
 /// available without a typed model.

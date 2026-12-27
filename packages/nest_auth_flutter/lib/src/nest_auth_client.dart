@@ -37,6 +37,8 @@ class NestAuthClient {
   static const _loginPath = '/auth/login';
   static const _selectLoginTenantPath = '/auth/login/select-tenant';
   static const _signupPath = '/auth/signup';
+  static const _inviteCheckPath = '/auth/invite/check';
+  static const _inviteAcceptPath = '/auth/invite/accept';
   static const _logoutPath = '/auth/logout';
   static const _refreshPath = '/auth/refresh-token';
   static const _mePath = '/auth/me';
@@ -141,6 +143,47 @@ class NestAuthClient {
   }) async {
     final json = await _send('POST', _selectLoginTenantPath,
         body: {'selectionToken': selectionToken, 'tenantId': tenantId},
+        auth: false);
+    final auth = AuthResponse.fromJson(json);
+    if (auth.accessToken.isNotEmpty) {
+      await _storeTokens(auth.accessToken, auth.refreshToken);
+    }
+    return auth;
+  }
+
+  /// Prove an invite key (backend `invite.enabled`) for the [email] or [phone]
+  /// it was sent to. Returns an [InviteCheck] with the `acceptanceToken` for
+  /// [acceptInvite]. A wrong key throws `INVITE_INVALID`; an invite that can no
+  /// longer be accepted throws `INVITE_EXPIRED`, `INVITE_USED`,
+  /// `INVITE_REVOKED` or `INVITE_LOCKED`.
+  Future<InviteCheck> checkInvite({
+    String? email,
+    String? phone,
+    required String key,
+    String? tenantId,
+  }) async {
+    final json = await _send('POST', _inviteCheckPath,
+        body: {
+          if (email != null) 'email': email,
+          if (phone != null) 'phone': phone,
+          'key': key,
+          if (tenantId != null) 'tenantId': tenantId,
+        },
+        auth: false);
+    return InviteCheck.fromJson(json);
+  }
+
+  /// Accept an invite with the token from [checkInvite]; pass [password] when
+  /// `requiresPassword` was true. Persists tokens like [login].
+  Future<AuthResponse> acceptInvite({
+    required String acceptanceToken,
+    String? password,
+  }) async {
+    final json = await _send('POST', _inviteAcceptPath,
+        body: {
+          'acceptanceToken': acceptanceToken,
+          if (password != null) 'password': password,
+        },
         auth: false);
     final auth = AuthResponse.fromJson(json);
     if (auth.accessToken.isNotEmpty) {

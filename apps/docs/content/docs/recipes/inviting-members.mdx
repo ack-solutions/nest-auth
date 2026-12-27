@@ -1,0 +1,150 @@
+---
+title: Inviting members
+description: "Invite a member by link or by a short typed key, with an expiry, a limit on wrong tries, revoke and send again — and let them accept with or without a password."
+---
+
+There are two ways to invite, and the first keeps working unchanged.
+
+| | Default | Invite records (`invite.enabled`, since 2.21.0) |
+| --- | --- | --- |
+| What the member gets | a set-password link | a link **or** a short key they type |
+| How it ends | always a password | a password, or none (`acceptWith`) |
+| List, revoke, send again | no | yes |
+| Expiry and wrong-try limit | the token's lifetime only | `expiresIn`, `maxAttempts` |
+| Roles on acceptance | you assign them yourself | `roleIds` on the invite |
+| Signed in after accepting | no, they sign in next | yes |
+| New table | none | `nest_auth_invites` |
+
+## The default flow
+
+```ts
+await inviteService.inviteUser({ email, tenantId });
+// or: POST /auth/invite { email }   (needs the `users.invite` permission)
+```
+
+The user is created (or found), and `USER_INVITED` carries a single-use `token`. Your listener emails a link; the member sets a password with `POST /auth/reset-password { token, newPassword }` and then signs in.
+
+## Invite records
+
+```ts
+NestAuthModule.forRoot({
+  invite: {
+    enabled: true,
+    expiresIn: '48h',          // default
+    maxAttempts: 5,            // default: wrong keys before the invite locks
+    keyFormat: 'token',        // 'token' (link, default) or 'code' (typed, XXXX-XXXX)
+    acceptWith: 'password',    // 'password' (default) or 'passwordless'
+    createUserOnAccept: false, // true: no account until the invite is accepted
+  },
+});
+```
+
+Add the `nest_auth_invites` table with a migration if you don't use `synchronize`.
+
+### 1. Issue the invite and send the key
+
+```ts
+await inviteService.createInvite({ email, tenantId, roleIds: [editorRoleId], invitedBy: adminId, metadata: { name } });
+// or: POST /auth/invite { email, roleIds }
+```
+
+The key is **never** returned to the caller or stored: only its hash is in the database. It exists once, on the event, for your message:
+
+```ts
+@OnEvent(NestAuthEvents.USER_INVITED)
+async sendInvite({ payload }: UserInvitedEvent) {
+  const { invite, key, resent } = payload;
+  if (!invite) return; // the default flow: use payload.token instead
+
+  if (invite.keyFormat === 'code') {
+    await mail.send(invite.email, `Your invitation key is ${key}. It expires ${invite.expiresAt}.`);
+  } else {
+    const link = `https://app.example.com/invite?email=${encodeURIComponent(invite.email)}&key=${key}`;
+    await mail.send(invite.email, `Join us: ${link}`);
+  }
+}
+```
+
+Don't log the key. Inviting the same address again revokes its earlier open invite, so one address never holds two working keys.
+
+### 2. The member proves the key, then accepts
+
+```ts
+// @ackplus/nest-auth-client — no session needed
+const invite = await client.checkInvite({ email, key });
+// { acceptanceToken, acceptWith, requiresPassword, invitedBy, roles: [{ id, name }], expiresAt, metadata }
+
+await client.acceptInvite({
+  acceptanceToken: invite.acceptanceToken,
+  password: invite.requiresPassword ? password : undefined,
+});
+// the member is now signed in (same response as login)
+```
+
+`POST /auth/invite/check` takes the address **and** the key: both must match one invite. `POST /auth/invite/accept` then:
+
+- creates the account if it doesn't exist yet;
+- marks the invited email / phone verified (the key was delivered there);
+- sets the password, when `requiresPassword` was true;
+- adds the invite's roles to the member's access in the tenant;
+- signs the member in. An account that has MFA on still gets its challenge.
+
+An invite is accepted once. The `acceptanceToken` lasts 15 minutes and stops working when the invite is sent again or revoked.
+
+**Without a password.** With `acceptWith: 'passwordless'`, nothing is set and `requiresPassword` is `false`. The member is signed in by the acceptance and afterwards signs in with your passwordless method (email / SMS code, social). An account that already has a password keeps it in both modes; an invite never overwrites one.
+
+React: `useNestAuth()` has `checkInvite` and `acceptInvite`. Flutter: `client.checkInvite(email:, key:)` and `auth.acceptInvite(acceptanceToken:, password:)`.
+
+### 3. What can go wrong for the member
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `INVITE_INVALID` | 400 | No invite matches this address and key. Also the answer for a wrong key, and for a right key with another address. |
+| `INVITE_EXPIRED` | 400 | Past `expiresIn`. Ask for it to be sent again. |
+| `INVITE_USED` | 400 | Already accepted. |
+| `INVITE_REVOKED` | 400 | Withdrawn, or replaced by a newer invite. |
+| `INVITE_LOCKED` | 403 | Too many wrong keys. An admin must send it again. |
+
+Only a caller with the **right key** learns that an invite is expired, used, revoked or locked. A wrong key always answers `INVITE_INVALID`, so the routes don't tell a stranger whether an address has an invite. Each wrong key counts against the open invites of that address; at `maxAttempts` they lock and `INVITE_LOCKED` is emitted.
+
+### 4. List, send again, revoke
+
+| Route | Permission | |
+| --- | --- | --- |
+| `GET /auth/invites?status=pending` | `users.invite` | The current tenant's invites, newest first, with a `status` (`pending`, `expired`, `locked`, `accepted`, `revoked`). Never the key. |
+| `POST /auth/invites/:id/resend` | `users.invite` | A new key and expiry on the same invite; wrong tries reset. The old key stops working at once. `USER_INVITED` fires with `resent: true`. |
+| `POST /auth/invites/:id/revoke` | `users.invite` | The key and any acceptance token stop working. |
+
+In your own code: `inviteService.listInvites({ tenantId })`, `resendInvite(id, { tenantId })`, `revokeInvite(id, { tenantId, actorId })`. JS client: `inviteMember`, `listInvites`, `resendInvite`, `revokeInvite`.
+
+### Roles need their own permission
+
+`roleIds` on `POST /auth/invite` needs the **`users.invite.roles`** permission as well as `users.invite`. Without it, someone who may only invite could hand out an admin role. A role of another tenant is refused. `InviteService.createInvite()` has no such check: when you call it from your own code, decide there which roles the inviter may grant.
+
+### A closed panel
+
+For an admin panel where nobody can sign up and nobody has a password:
+
+```ts
+registration: { enabled: false },
+invite: { enabled: true, keyFormat: 'code', acceptWith: 'passwordless', createUserOnAccept: true },
+```
+
+With `createUserOnAccept`, an invite that is never used leaves no empty account behind. (`inviteUser()` returns no `user` then; use `createInvite()`, which says so in its type.)
+
+### Events and audit
+
+| Event | When | Audit kind (`audit.onEvent`) |
+| --- | --- | --- |
+| `USER_INVITED` | issued, or sent again (`resent: true`) | `invite_created` / `invite_resent` |
+| `INVITE_ACCEPTED` | accepted: `{ invite, user, isNewUser }` | `invite_accepted` |
+| `INVITE_REVOKED` | revoked: `{ invite, actorId }` | `invite_revoked` |
+| `INVITE_LOCKED` | locked by wrong keys | `invite_locked` |
+
+The key is on `USER_INVITED` only, and never in an audit event.
+
+## Related
+
+- [Contact verification](/docs/recipes/contact-verification)
+- [Seeding roles and permissions](/docs/recipes/seeding-roles-and-permissions)
+- [Sending emails](/docs/production/sending-emails)

@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/invites/{id}/resend'
+description: '`invite.enabled` only. Issues a new key and expiry on the same invite and emits `nest_auth.user_invited` with `resent: true`. The old key stops working at once.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Send an invite again (admin)
+
+<EndpointDocs method="post" path="/auth/invites/{id}/resend" />

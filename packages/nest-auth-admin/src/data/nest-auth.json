@@ -161,6 +161,296 @@
         ]
       }
     },
+    "/auth/invites": {
+      "get": {
+        "description": "`invite.enabled` only. Invites of the current tenant, newest first, without their keys. Filter with `?status=pending|expired|locked|accepted|revoked`.",
+        "operationId": "AuthController_listInvites",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NestAuthInviteDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List invites (admin)",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/invites/{id}/resend": {
+      "post": {
+        "description": "`invite.enabled` only. Issues a new key and expiry on the same invite and emits `nest_auth.user_invited` with `resent: true`. The old key stops working at once.",
+        "operationId": "AuthController_resendInvite",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthInviteDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Send an invite again (admin)",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/invites/{id}/revoke": {
+      "post": {
+        "description": "`invite.enabled` only. The key and any acceptance token stop working.",
+        "operationId": "AuthController_revokeInvite",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthInviteDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Revoke an invite (admin)",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/invite/check": {
+      "post": {
+        "description": "`invite.enabled` only. Proves the key for the email / phone it was sent to and returns a short-lived `acceptanceToken`. A wrong key answers `INVITE_INVALID` and counts as a wrong try; after `invite.maxAttempts` the invite locks. With the right key: `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED` or `INVITE_LOCKED` when it can no longer be accepted.",
+        "operationId": "AuthController_checkInvite",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthInviteCheckRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthInviteCheckResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Check an invite key",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/invite/accept": {
+      "post": {
+        "description": "`invite.enabled` only. Finishes the invite with the `acceptanceToken`: creates the account if needed, marks the invited address verified, sets the `password` when `requiresPassword` was true, adds the invite roles, and signs the member in (same response as login).",
+        "operationId": "AuthController_acceptInvite",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthInviteAcceptRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthWithTokensResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Accept an invite",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "description": "Authenticate user. Response format depends on accessTokenType configuration:\n- Header mode (default): Returns tokens in response body\n- Cookie mode: Sets tokens in HTTP-only cookies and returns success message",
@@ -4924,8 +5214,221 @@
           "metadata": {
             "type": "object",
             "description": "Optional metadata stored on a new user and echoed on the invite event for your email template."
+          },
+          "roleIds": {
+            "description": "`invite.enabled` only. Roles added to the member when they accept. The caller needs the `users.invite.roles` permission.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
+      },
+      "NestAuthInviteDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantId": {
+            "type": "string",
+            "nullable": true
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null until accepted when `invite.createUserOnAccept` is on."
+          },
+          "roleIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invitedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyFormat": {
+            "type": "string",
+            "enum": [
+              "token",
+              "code"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "expired",
+              "locked",
+              "accepted",
+              "revoked"
+            ]
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "attempts": {
+            "type": "number",
+            "description": "Wrong keys tried so far."
+          },
+          "lockedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "usedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "roleIds",
+          "keyFormat",
+          "status",
+          "expiresAt",
+          "attempts",
+          "createdAt"
+        ]
+      },
+      "NestAuthInviteCheckRequestDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email the invitation was sent to",
+            "example": "member@acme.test"
+          },
+          "phone": {
+            "type": "string",
+            "description": "The phone the invitation was sent to",
+            "example": "+15551234567"
+          },
+          "key": {
+            "type": "string",
+            "description": "The key from the invitation: the link token, or the typed code."
+          },
+          "tenantId": {
+            "type": "string",
+            "description": "Tenant the invitation is for. Optional: the key decides when omitted."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "NestAuthInviteRoleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "NestAuthInviteCheckResponseDto": {
+        "type": "object",
+        "properties": {
+          "acceptanceToken": {
+            "type": "string",
+            "description": "Short-lived token for POST /auth/invite/accept."
+          },
+          "acceptWith": {
+            "type": "string",
+            "enum": [
+              "password",
+              "passwordless"
+            ]
+          },
+          "requiresPassword": {
+            "type": "boolean",
+            "description": "Accepting must include a `password`."
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantId": {
+            "type": "string",
+            "nullable": true
+          },
+          "invitedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NestAuthInviteRoleDto"
+            }
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "acceptanceToken",
+          "acceptWith",
+          "requiresPassword",
+          "roles",
+          "expiresAt"
+        ]
+      },
+      "NestAuthInviteAcceptRequestDto": {
+        "type": "object",
+        "properties": {
+          "acceptanceToken": {
+            "type": "string",
+            "description": "The `acceptanceToken` from POST /auth/invite/check."
+          },
+          "password": {
+            "type": "string",
+            "description": "Required when the check answered `requiresPassword: true`."
+          }
+        },
+        "required": [
+          "acceptanceToken"
+        ]
       },
       "EmailCredentialsDto": {
         "type": "object",

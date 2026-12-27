@@ -29,6 +29,8 @@ import {
     IToggleMfaRequest,
     ISwitchTenantRequest,
     ISelectLoginTenantRequest,
+    IInviteCheckRequest,
+    IInviteAcceptRequest,
     IPasswordlessSendRequest,
     IPasswordlessLoginRequest,
 } from '@ackplus/nest-auth-client';
@@ -232,6 +234,30 @@ export function AuthProvider({
         }
     }, [client, getSessionData]);
 
+
+    const checkInvite = useCallback(async (dto: IInviteCheckRequest) => {
+        setError(null);
+        try {
+            return await client.checkInvite(dto);
+        } catch (err) {
+            setError(err as AuthError);
+            throw err;
+        }
+    }, [client]);
+
+    const acceptInvite = useCallback(async (dto: IInviteAcceptRequest) => {
+        setError(null);
+        try {
+            const response = await client.acceptInvite(dto);
+            if (!response.isRequiresMfa) {
+                await getSessionData();
+            }
+            return response;
+        } catch (err) {
+            setError(err as AuthError);
+            throw err;
+        }
+    }, [client, getSessionData]);
 
     const signup = useCallback(async (dto: ISignupRequest) => {
         setError(null);
@@ -612,6 +638,8 @@ export function AuthProvider({
         getSessionData,
         login,
         selectLoginTenant,
+        checkInvite,
+        acceptInvite,
         signup,
         logout,
         logoutAll,
@@ -658,6 +686,8 @@ export function AuthProvider({
         getSessionData,
         login,
         selectLoginTenant,
+        checkInvite,
+        acceptInvite,
         signup,
         logout,
         logoutAll,

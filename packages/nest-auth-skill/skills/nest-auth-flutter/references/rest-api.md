@@ -38,7 +38,9 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `POST /auth/switch-tenant` | `{ tenantId }` | SHARED tenancy |
 | `GET /auth/tenants/lookup?slug=` | — | public: slug → `{ id, slug, name }` |
 | `POST /auth/login/select-tenant` | `{ selectionToken, tenantId, rememberMe? }` | finishes a login that returned `requiresTenantSelection` (ISOLATED + `tenant.discoverOnLogin`) |
-| `POST /auth/invite` | `{ email? , phone?, tenantId?, metadata? }` | needs the `users.invite` permission |
+| `POST /auth/invite` | `{ email? , phone?, tenantId?, metadata?, roleIds? }` | needs the `users.invite` permission; `roleIds` also `users.invite.roles` |
+| `POST /auth/invite/check`, `POST /auth/invite/accept` | `{ email \| phone, key }` → `acceptanceToken`; then `{ acceptanceToken, password? }` | backend `invite.enabled`; accept answers like login. `INVITE_INVALID` / `_EXPIRED` / `_USED` / `_REVOKED` / `_LOCKED` |
+| `GET /auth/invites`, `POST /auth/invites/:id/resend`, `POST /auth/invites/:id/revoke` | `?status=` on the list | `users.invite` permission |
 
 Login `credentials` by `providerName`:
 

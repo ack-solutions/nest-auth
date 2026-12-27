@@ -1,0 +1,10 @@
+---
+title: 'GET /auth/invites'
+description: '`invite.enabled` only. Invites of the current tenant, newest first, without their keys. Filter with `?status=pending|expired|locked|accepted|revoked`.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# List invites (admin)
+
+<EndpointDocs method="get" path="/auth/invites" />

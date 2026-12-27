@@ -96,6 +96,19 @@ registration?: {
 
 `collectProfileFields` is metadata for the public `/auth/client-config` endpoint — your signup form can render itself dynamically based on the server's policy. The same endpoint also returns passwordless flags, OAuth public client/app ids, `platformAccess.enabled`, and `accessTokenType` so login/signup UIs can adapt without hardcoding.
 
+### Invites
+
+```ts
+invite?: {                              // 2.21.0 — see recipes/inviting-members
+  enabled?: boolean;                    // default: false (invites stay a set-password token)
+  expiresIn?: string | number;          // default: '48h'
+  maxAttempts?: number;                 // default: 5
+  keyFormat?: 'token' | 'code';         // default: 'token'
+  acceptWith?: 'password' | 'passwordless'; // default: 'password'
+  createUserOnAccept?: boolean;         // default: false
+};
+```
+
 ### Sessions & tokens
 
 See [Sessions & Tokens](/docs/concepts/sessions-and-tokens) for the conceptual overview. Full options:

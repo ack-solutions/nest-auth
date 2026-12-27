@@ -10,6 +10,8 @@ import { UserPasswordChangedEvent } from '../../auth/events/user-password-change
 import { User2faEnabledEvent } from '../../auth/events/user-2fa-enabled.event';
 import { User2faDisabledEvent } from '../../auth/events/user-2fa-disabled.event';
 import { IAuthAuditEvent } from '../../core/interfaces/auth-module-options.interface';
+import { UserInvitedEvent } from '../../auth/events/user-invited.event';
+import { InviteAcceptedEvent, InviteLockedEvent, InviteRevokedEvent } from '../../auth/events/invite.events';
 
 @Injectable()
 export class AuditService {
@@ -68,6 +70,63 @@ export class AuditService {
             },
             timestamp: event.payload.at,
         });
+    }
+
+    /** Invite records only (`invite.enabled`); the key is never part of the audit event. */
+    @OnEvent(NestAuthEvents.USER_INVITED)
+    async handleInvited(event: UserInvitedEvent) {
+        const invite = event.payload.invite;
+        if (!invite) return;
+        await this.emitAuditEvent({
+            type: event.payload.resent ? 'invite_resent' : 'invite_created',
+            userId: event.payload.invitedBy,
+            success: true,
+            metadata: this.inviteMetadata(invite),
+            timestamp: new Date(),
+        });
+    }
+
+    @OnEvent(NestAuthEvents.INVITE_ACCEPTED)
+    async handleInviteAccepted(event: InviteAcceptedEvent) {
+        await this.emitAuditEvent({
+            type: 'invite_accepted',
+            userId: event.payload.user.id,
+            success: true,
+            metadata: { ...this.inviteMetadata(event.payload.invite), isNewUser: event.payload.isNewUser },
+            timestamp: new Date(),
+        });
+    }
+
+    @OnEvent(NestAuthEvents.INVITE_REVOKED)
+    async handleInviteRevoked(event: InviteRevokedEvent) {
+        await this.emitAuditEvent({
+            type: 'invite_revoked',
+            userId: event.payload.actorId,
+            success: true,
+            metadata: this.inviteMetadata(event.payload.invite),
+            timestamp: new Date(),
+        });
+    }
+
+    @OnEvent(NestAuthEvents.INVITE_LOCKED)
+    async handleInviteLocked(event: InviteLockedEvent) {
+        await this.emitAuditEvent({
+            type: 'invite_locked',
+            success: false,
+            metadata: this.inviteMetadata(event.payload.invite),
+            timestamp: new Date(),
+        });
+    }
+
+    private inviteMetadata(invite: { id: string; email?: string | null; phone?: string | null; tenantId?: string | null; roleIds?: string[] | null; invitedBy?: string | null }) {
+        return {
+            inviteId: invite.id,
+            email: invite.email ?? undefined,
+            phone: invite.phone ?? undefined,
+            tenantId: invite.tenantId ?? undefined,
+            roleIds: invite.roleIds ?? [],
+            invitedBy: invite.invitedBy ?? undefined,
+        };
     }
 
     @OnEvent(NestAuthEvents.LOGGED_OUT)

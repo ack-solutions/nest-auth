@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, UseGuards, Res, HttpCode, Query, Param, UnauthorizedException, Req, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards, Res, HttpCode, Query, Param, UnauthorizedException, Req, BadRequestException, NotFoundException, ForbiddenException, ParseUUIDPipe } from '@nestjs/common';
 import { verificationPolicyOf } from '../services/verification-policy';
 import { AuthService } from '../services/auth.service';
 import { NestAuthVerify2faRequestDto } from '../dto/requests/verify-2fa.request.dto';
@@ -26,7 +26,8 @@ import { LoginTenantDiscoveryService } from '../services/login-tenant-discovery.
 import { RequestContext } from '../../request-context/request-context';
 import { MessageResponseDto, SkipMfa, Public, NestAuthPermissions, SkipMustChangePassword, SkipEmailVerification, ApiValidationError, ApiUnauthorized, ApiConflictError } from '../../core';
 import { InviteService } from '../services/invite.service';
-import { NestAuthInviteRequestDto } from '../dto/requests/invite.request.dto';
+import { NestAuthInviteRequestDto, NestAuthInviteCheckRequestDto, NestAuthInviteAcceptRequestDto } from '../dto/requests/invite.request.dto';
+import { NestAuthInviteDto, NestAuthInviteCheckResponseDto } from '../dto/responses/invite.response.dto';
 import { IClientConfig, ISessionUserData, NestAuthMFAMethodEnum, TenantModeEnum } from '@ackplus/nest-auth-contracts';
 import { NestAuthForgotPasswordRequestDto } from '../dto/requests/forgot-password.request.dto';
 import { NestAuthAuthGuard } from '../guards/auth.guard';
@@ -140,14 +141,104 @@ export class AuthController {
     @Post('invite')
     async invite(@Body() input: NestAuthInviteRequestDto) {
         const invitedBy = await RequestContext.currentUserId();
-        const { user, isNewUser } = await this.inviteService.inviteUser({
+        // Granting roles through an invite is its own permission: `users.invite`
+        // alone must not let someone hand out an admin role.
+        if (input.roleIds?.length) {
+            const held: string[] = RequestContext.currentSession()?.data?.permissions ?? [];
+            if (!held.includes('users.invite.roles')) {
+                throw new ForbiddenException({
+                    message: 'Inviting with roles needs the users.invite.roles permission.',
+                    code: ERROR_CODES.MISSING_REQUIRED_PERMISSIONS,
+                });
+            }
+        }
+        const { user, isNewUser, invite } = await this.inviteService.inviteUser({
             email: input.email,
             phone: input.phone,
             tenantId: input.tenantId,
             metadata: input.metadata,
             invitedBy: invitedBy ?? undefined,
+            roleIds: input.roleIds,
         });
-        return { message: 'Invitation sent', userId: user.id, isNewUser };
+        return {
+            message: 'Invitation sent',
+            userId: user?.id,
+            isNewUser,
+            ...(invite ? { inviteId: invite.id, expiresAt: invite.expiresAt } : {}),
+        };
+    }
+
+    @ApiOperation({
+        summary: 'List invites (admin)',
+        description: '`invite.enabled` only. Invites of the current tenant, newest first, without their keys. Filter with `?status=pending|expired|locked|accepted|revoked`.',
+    })
+    @ApiResponse({ status: 200, type: [NestAuthInviteDto] })
+    @Auth()
+    @NestAuthPermissions(['users.invite'])
+    @Get('invites')
+    async listInvites(@Query('status') status?: string) {
+        const allowed = ['pending', 'expired', 'locked', 'accepted', 'revoked'];
+        return this.inviteService.listInvites({
+            tenantId: RequestContext.currentTenantId(),
+            status: allowed.includes(status as string) ? (status as any) : undefined,
+        });
+    }
+
+    @ApiOperation({
+        summary: 'Send an invite again (admin)',
+        description: '`invite.enabled` only. Issues a new key and expiry on the same invite and emits `nest_auth.user_invited` with `resent: true`. The old key stops working at once.',
+    })
+    @ApiResponse({ status: 200, type: NestAuthInviteDto })
+    @HttpCode(200)
+    @Auth()
+    @NestAuthPermissions(['users.invite'])
+    @Post('invites/:id/resend')
+    async resendInvite(@Param('id', new ParseUUIDPipe()) id: string) {
+        return this.inviteService.resendInvite(id, { tenantId: RequestContext.currentTenantId() });
+    }
+
+    @ApiOperation({
+        summary: 'Revoke an invite (admin)',
+        description: '`invite.enabled` only. The key and any acceptance token stop working.',
+    })
+    @ApiResponse({ status: 200, type: NestAuthInviteDto })
+    @HttpCode(200)
+    @Auth()
+    @NestAuthPermissions(['users.invite'])
+    @Post('invites/:id/revoke')
+    async revokeInvite(@Param('id', new ParseUUIDPipe()) id: string) {
+        return this.inviteService.revokeInvite(id, {
+            tenantId: RequestContext.currentTenantId(),
+            actorId: RequestContext.currentUserId() ?? undefined,
+        });
+    }
+
+    @ApiOperation({
+        summary: 'Check an invite key',
+        description: '`invite.enabled` only. Proves the key for the email / phone it was sent to and returns a short-lived `acceptanceToken`. A wrong key answers `INVITE_INVALID` and counts as a wrong try; after `invite.maxAttempts` the invite locks. With the right key: `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED` or `INVITE_LOCKED` when it can no longer be accepted.',
+    })
+    @ApiResponse({ status: 200, type: NestAuthInviteCheckResponseDto })
+    @HttpCode(200)
+    @Public()
+    @RateLimit('verifyOtp')
+    @Post('invite/check')
+    async checkInvite(@Body() input: NestAuthInviteCheckRequestDto) {
+        return this.inviteService.checkInvite(input);
+    }
+
+    @ApiOperation({
+        summary: 'Accept an invite',
+        description: '`invite.enabled` only. Finishes the invite with the `acceptanceToken`: creates the account if needed, marks the invited address verified, sets the `password` when `requiresPassword` was true, adds the invite roles, and signs the member in (same response as login).',
+    })
+    @ApiResponse({ status: 200, type: AuthWithTokensResponseDto })
+    @HttpCode(200)
+    @Public()
+    @RateLimit('verifyOtp')
+    @UseInterceptors(TokenResponseInterceptor)
+    @Post('invite/accept')
+    async acceptInvite(@Body() input: NestAuthInviteAcceptRequestDto) {
+        const response = await this.inviteService.acceptInvite(input);
+        return { ...response, message: 'Invitation accepted' };
     }
 
     @ApiOperation({

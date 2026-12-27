@@ -38,6 +38,12 @@ import {
     ILoginRequest,
     IClientConfig,
     ISelectLoginTenantRequest,
+    IInvite,
+    IInviteRequest,
+    IInviteCheckRequest,
+    IInviteCheckResponse,
+    IInviteAcceptRequest,
+    InviteStatus,
 } from '@ackplus/nest-auth-contracts';
 import {
     AuthClientConfig,
@@ -510,6 +516,65 @@ export class AuthClient {
         }
         this.noteVerification(response.data?.verification);
         return this.applyLoginResponse(response.data);
+    }
+
+    // ── Invites (backend `invite.enabled`) ───────────────────────────────────
+
+    /**
+     * Prove an invite key for the email / phone it was sent to. Returns an
+     * `acceptanceToken` for {@link acceptInvite}, who invited, the roles, and
+     * whether a password is needed. No session is required.
+     *
+     * @example
+     * ```typescript
+     * const invite = await authClient.checkInvite({ email, key });
+     * await authClient.acceptInvite({
+     *   acceptanceToken: invite.acceptanceToken,
+     *   password: invite.requiresPassword ? password : undefined,
+     * });
+     * ```
+     */
+    async checkInvite(dto: IInviteCheckRequest, options?: RequestOptions): Promise<IInviteCheckResponse> {
+        const response = await this.request<IInviteCheckResponse>('POST', this.getEndpoint('checkInvite'), dto, { ...options, skipRefresh: true });
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /** Accept an invite with the token from {@link checkInvite}. Signs the member in, like `login`. */
+    async acceptInvite(dto: IInviteAcceptRequest, options?: RequestOptions): Promise<IAuthResponse> {
+        const response = await this.request<IAuthResponse>('POST', this.getEndpoint('acceptInvite'), dto, { ...options, skipRefresh: true });
+        if (!response.ok) throw this.handleError(response);
+        this.noteVerification(response.data?.verification);
+        return this.applyLoginResponse(response.data);
+    }
+
+    /** Admin (`users.invite`): invite a member. `roleIds` also needs `users.invite.roles`. The key is never returned. */
+    async inviteMember(dto: IInviteRequest, options?: RequestOptions): Promise<IMessageResponse & { userId?: string; isNewUser: boolean; inviteId?: string; expiresAt?: string }> {
+        const response = await this.request<any>('POST', this.getEndpoint('invite'), dto, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /** Admin (`users.invite`): the current tenant's invites, newest first. */
+    async listInvites(status?: InviteStatus, options?: RequestOptions): Promise<IInvite[]> {
+        const endpoint = this.getEndpoint('invites') + (status ? `?status=${encodeURIComponent(status)}` : '');
+        const response = await this.request<IInvite[]>('GET', endpoint, undefined, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /** Admin (`users.invite`): send an invite again with a new key. The old key stops working. */
+    async resendInvite(inviteId: string, options?: RequestOptions): Promise<IInvite> {
+        const response = await this.request<IInvite>('POST', `${this.getEndpoint('invites')}/${encodeURIComponent(inviteId)}/resend`, {}, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /** Admin (`users.invite`): revoke an open invite. */
+    async revokeInvite(inviteId: string, options?: RequestOptions): Promise<IInvite> {
+        const response = await this.request<IInvite>('POST', `${this.getEndpoint('invites')}/${encodeURIComponent(inviteId)}/revoke`, {}, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
     }
 
     /** Emit `verificationRequired` when a response says the user must verify a contact. */

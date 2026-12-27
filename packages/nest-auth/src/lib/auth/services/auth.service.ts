@@ -728,6 +728,23 @@ export class AuthService {
         return this.generateAuthResponse(authUser, session, tokens, isRequiresMfa);
     }
 
+    /**
+     * Sign in the member who just accepted an invite (`InviteService`). The same
+     * path as any login: active check, `onLogin` hook, tenant membership, MFA,
+     * session, tokens and `LOGGED_IN`. An account that has MFA on still gets its
+     * challenge.
+     */
+    async signInAcceptedInvite(user: NestAuthUser, tenantId: string | null): Promise<AuthResponseDto> {
+        const provider = (this.authProviderRegistry.getProvider(user.email ? 'email' : 'phone')
+            ?? this.authProviderRegistry.getProvider('email')
+            ?? this.authProviderRegistry.getProvider('phone')
+            ?? this.authProviderRegistry.getProvider('passwordless')
+            // No password or OTP method is on (e.g. social-only): still a normal login.
+            ?? ({ providerName: 'invite', skipMfa: false } as unknown as BaseAuthProvider));
+        const input = { providerName: 'invite', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto;
+        return this.completeLogin({ input, provider, user, tenantId, isPlatformAccess: false, allowAutoJoin: false });
+    }
+
     /** Best-effort emit of LOGIN_FAILED for the audit trail / lockout monitoring. */
     private async emitLoginFailed(input: NestAuthLoginRequestDto, error: any, checkedTenantIds?: string[]): Promise<void> {
         try {

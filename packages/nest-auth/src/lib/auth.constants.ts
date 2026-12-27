@@ -165,6 +165,20 @@ export const VALIDATION_ERROR_CODES = {
 } as const;
 
 // OTP Error Codes
+// Invite Error Codes (`invite.enabled`)
+export const INVITE_ERROR_CODES = {
+    /** No open invite matches this email / phone and key. Also the answer for a wrong key. */
+    INVITE_INVALID: 'INVITE_INVALID',
+    INVITE_EXPIRED: 'INVITE_EXPIRED',
+    /** Already accepted. */
+    INVITE_USED: 'INVITE_USED',
+    INVITE_REVOKED: 'INVITE_REVOKED',
+    /** Too many wrong keys. An admin must send it again. */
+    INVITE_LOCKED: 'INVITE_LOCKED',
+    /** Admin routes: no invite with this id in the tenant. */
+    INVITE_NOT_FOUND: 'INVITE_NOT_FOUND',
+} as const;
+
 export const OTP_ERROR_CODES = {
     /** A `verificationToken` (verify without a session) is invalid, expired, or its email/phone changed since it was issued. */
     VERIFICATION_TOKEN_INVALID: 'VERIFICATION_TOKEN_INVALID',
@@ -213,6 +227,7 @@ export const ERROR_CODES = {
     ...API_KEY_ERROR_CODES,
     ...VALIDATION_ERROR_CODES,
     ...OTP_ERROR_CODES,
+    ...INVITE_ERROR_CODES,
     ...USER_ERROR_CODES,
     ...TENANT_ERROR_CODES,
 } as const;
@@ -282,6 +297,12 @@ export const NestAuthEvents = {
     /** A blocked/disposable email domain was seen at sign-up (emitted in `flag` mode). Payload: { email, domain }. */
     DISPOSABLE_EMAIL_DETECTED: 'nest_auth.disposable_email_detected',
     USER_INVITED: 'nest_auth.user_invited',
+    /** An invite was accepted (`invite.enabled`). Payload: { invite, user, isNewUser, tenantId }. */
+    INVITE_ACCEPTED: 'nest_auth.invite_accepted',
+    /** An invite was revoked. Payload: { invite, tenantId, actorId }. */
+    INVITE_REVOKED: 'nest_auth.invite_revoked',
+    /** An invite locked after too many wrong keys. Payload: { invite, tenantId }. */
+    INVITE_LOCKED: 'nest_auth.invite_locked',
     TWO_FACTOR_VERIFIED: 'nest_auth.two_factor_verified',
     TWO_FACTOR_CODE_SENT: 'nest_auth.two_factor_code_sent',
     REFRESH_TOKEN: 'nest_auth.refresh_token',

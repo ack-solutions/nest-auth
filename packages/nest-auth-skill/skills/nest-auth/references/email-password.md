@@ -100,6 +100,29 @@ export async function changePassword(auth: AuthClient, currentPassword: string, 
 
 `POST /auth/invite` (`{ email? , phone?, tenantId?, metadata? }`, needs the `users.invite` permission) creates or links the user and emits `USER_INVITED` with a single-use `token`. Email a link containing the token; the invited person sets a password with `resetPassword({ token, newPassword })` and then signs in. From your own code, call `InviteService.inviteUser(...)` instead of the endpoint.
 
+**Invite records (`invite.enabled`, 2.21.0).** Use these when invites must be listed, revoked, sent again, typed as a short key, or accepted without a password:
+
+```ts
+import type { IAuthModuleOptions } from '@ackplus/nest-auth';
+
+export const inviteOptions: Partial<IAuthModuleOptions> = {
+  invite: {
+    enabled: true,               // needs the nest_auth_invites table
+    expiresIn: '48h',
+    maxAttempts: 5,              // wrong keys before the invite locks
+    keyFormat: 'code',           // 'token' (link, default) or 'code' (typed, XXXX-XXXX)
+    acceptWith: 'passwordless',  // 'password' (default) or 'passwordless'
+    createUserOnAccept: true,    // no account until the invite is accepted
+  },
+};
+```
+
+- `USER_INVITED` then carries `key`, `invite` and `resent` (and an empty `token`). Send `key` by email or SMS; never log it or return it from an endpoint. Only its hash is stored.
+- The member calls `checkInvite({ email, key })`, then `acceptInvite({ acceptanceToken, password? })`, which signs them in. Send `password` only when the check answered `requiresPassword: true`. An existing password is never overwritten.
+- Errors: `INVITE_INVALID` (also any wrong key), `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED`, `INVITE_LOCKED` (403).
+- Admin: `GET /auth/invites`, `POST /auth/invites/:id/resend`, `POST /auth/invites/:id/revoke` (permission `users.invite`). `roleIds` on `POST /auth/invite` also needs `users.invite.roles`.
+- From your own code: `inviteService.createInvite({ email, tenantId, roleIds, invitedBy })`, `listInvites`, `resendInvite`, `revokeInvite`. `createInvite` does not check which roles the inviter may grant: do that yourself.
+
 ## Temporary passwords
 
 When an admin sets a password for someone, flag the user `mustChangePassword`. The flag is on the login response and on `GET /auth/me`, so the UI can route to change-password. `mustChangePassword: { enforce: true }` additionally blocks every other route on the server until it is changed.

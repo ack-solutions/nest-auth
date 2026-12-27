@@ -92,6 +92,10 @@ Since **2.12**, any *extra* structured keys a handler attaches (`errors`, `probl
 | `OTP_EXPIRED` | 401 | Code past `codeExpiresIn` |
 | `OTP_ALREADY_USED` | 401 | Code is one-shot and was already redeemed |
 | `VERIFICATION_TOKEN_INVALID` | 401 | *(2.20.0)* The `verificationToken` (verify without a session) is invalid or expired, belongs to another user than the session, or the email / phone changed since it was issued |
+| `INVITE_INVALID` | 400 | *(2.21.0, `invite.enabled`)* No invite matches this address and key; also a wrong key |
+| `INVITE_EXPIRED` / `INVITE_USED` / `INVITE_REVOKED` | 400 | *(2.21.0)* The key is right but the invite can no longer be accepted |
+| `INVITE_LOCKED` | 403 | *(2.21.0)* Too many wrong keys; send the invite again |
+| `INVITE_NOT_FOUND` | 404 | *(2.21.0)* Admin routes: no invite with this id in the tenant |
 
 ## Tenants
 

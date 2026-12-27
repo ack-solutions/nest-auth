@@ -31,6 +31,8 @@ import { RoleModule } from '../role/role.module';
 import { LoginTenantDiscoveryService } from './services/login-tenant-discovery.service';
 import { NestAuthUserAccess } from '../user/entities/user-access.entity';
 import { PermissionModule } from '../permission';
+import { NestAuthInvite } from './entities/invite.entity';
+import { NestAuthRole } from '../role/entities/role.entity';
 
 @Module({
     imports: [
@@ -45,6 +47,8 @@ import { PermissionModule } from '../permission';
             NestAuthTrustedDevice,
             NestAuthBlockedEmailDomain,
             NestAuthUserAccess,
+            NestAuthInvite,
+            NestAuthRole,
         ]),
         forwardRef(() => CoreModule),
         forwardRef(() => UserModule),

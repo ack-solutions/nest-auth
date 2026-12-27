@@ -91,6 +91,20 @@ Future<void> changePassword(NestAuthClient client, String current, String next) 
 
 The request step answers the same way whether or not the account exists; keep the message neutral. An invited user sets a first password with the same `resetPassword`, using the token from the invitation link (deep link).
 
+When the backend uses invite records (`invite.enabled`), the invitation carries a key, and accepting signs the member in:
+
+```dart
+import 'package:nest_auth_flutter/nest_auth_flutter.dart';
+
+Future<void> acceptInvite(NestAuthController auth, String email, String key, {String? password}) async {
+  final invite = await auth.client.checkInvite(email: email, key: key);
+  await auth.acceptInvite(
+    acceptanceToken: invite.acceptanceToken,
+    password: invite.requiresPassword ? password : null,
+  );
+}
+```
+
 ## Passwordless (one-time code)
 
 ```dart
