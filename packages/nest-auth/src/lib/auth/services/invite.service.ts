@@ -164,6 +164,15 @@ export class InviteService {
         this.requireRecords();
         const opts = this.options;
         const { email, phone } = this.contactOf(input);
+        // One address per invite: the key is sent to it, and it alone decides
+        // which account the invite is for. With both, the key could go to one
+        // address while the account is found by the other.
+        if (email && phone) {
+            throw new BadRequestException({
+                message: 'An invite is for an email or a phone, not both.',
+                code: ERROR_CODES.INVALID_INPUT,
+            });
+        }
         const tenantId = (await this.tenantService.resolveTenantId(input.tenantId ?? null)) ?? undefined;
         const roleIds = await this.validRoleIds(input.roleIds, tenantId);
 
@@ -293,6 +302,7 @@ export class InviteService {
             ACCEPTANCE_TOKEN_TTL,
         );
         const user = await this.accountOf(invite);
+        await this.assertNotSquatted(invite, user);
         const roles = invite.roleIds?.length ? await this.roles.find({ where: { id: In(invite.roleIds) } }) : [];
         return {
             acceptanceToken,
@@ -330,6 +340,7 @@ export class InviteService {
         this.assertOpen(invite!);
 
         const existing = await this.accountOf(invite!);
+        await this.assertNotSquatted(invite!, existing);
         const needsPassword = await this.needsPassword(existing);
         const password = typeof input.password === 'string' && input.password ? input.password : undefined;
         if (needsPassword && !password) {
@@ -377,8 +388,9 @@ export class InviteService {
                 user = await this.userService.updateUser(user.id!, patch);
             }
 
+            // The invite is the membership: make sure it exists, roles or not.
+            const access = await user.getUserAccess(invite!.tenantId ?? null, true);
             if (invite!.roleIds?.length) {
-                const access = await user.getUserAccess(invite!.tenantId ?? null, true);
                 const current = await access.getRoles(invite!.tenantId ?? null);
                 const ids = Array.from(new Set([...current.map((r: NestAuthRole) => r.id), ...invite!.roleIds]));
                 await access.assignRoles(ids);
@@ -439,11 +451,31 @@ export class InviteService {
 
     /** The account an invite is for, if it exists yet. */
     private async accountOf(invite: NestAuthInvite): Promise<NestAuthUser | null> {
-        if (invite.userId) {
-            const byId = await this.userService.getUserById(invite.userId);
-            if (byId) return byId;
+        // Always by the address the key was sent to, never by a stored user id:
+        // an account whose email / phone changed since is no longer this invite's.
+        return invite.email
+            ? this.findUser(invite.email, undefined, invite.tenantId ?? undefined)
+            : this.findUser(undefined, invite.phone ?? undefined, invite.tenantId ?? undefined);
+    }
+
+    /**
+     * An account that already has a password but never verified the invited
+     * address may have been registered by someone else (public signup with the
+     * invitee's email). The invite must not hand it roles or a verified mark
+     * while that person's password still works: the owner takes the account
+     * back first (forgot password, then verify), and accepts after.
+     */
+    private async assertNotSquatted(invite: NestAuthInvite, user: NestAuthUser | null): Promise<void> {
+        if (!user) return;
+        const verified = invite.email ? !!user.emailVerifiedAt : !!user.phoneVerifiedAt;
+        if (verified) return;
+        const row = await this.userService.getUserById(user.id!, { select: ['id', 'passwordHash'] });
+        if (row?.passwordHash) {
+            throw new BadRequestException({
+                message: 'An account with this address already exists but the address was never verified. Reset its password and verify the address, then accept the invitation.',
+                code: ERROR_CODES.INVITE_ACCOUNT_UNVERIFIED,
+            });
         }
-        return this.findUser(invite.email ?? undefined, invite.phone ?? undefined, invite.tenantId ?? undefined);
     }
 
     /** A password is set on acceptance only under `acceptWith: 'password'`, and never over an existing one. */
@@ -531,7 +563,7 @@ export class InviteService {
         const status = inviteStatusOf(invite);
         if (status === 'accepted') this.refuse(ERROR_CODES.INVITE_USED);
         if (status === 'revoked') this.refuse(ERROR_CODES.INVITE_REVOKED);
-        if (status === 'locked') this.refuse(ERROR_CODES.INVITE_LOCKED);
+        if (status === 'locked' || (invite.attempts ?? 0) >= this.options.maxAttempts) this.refuse(ERROR_CODES.INVITE_LOCKED);
         if (status === 'expired') this.refuse(ERROR_CODES.INVITE_EXPIRED);
     }
 

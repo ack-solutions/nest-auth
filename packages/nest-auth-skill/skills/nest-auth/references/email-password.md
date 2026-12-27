@@ -119,7 +119,7 @@ export const inviteOptions: Partial<IAuthModuleOptions> = {
 
 - `USER_INVITED` then carries `key`, `invite` and `resent` (and an empty `token`). Send `key` by email or SMS; never log it or return it from an endpoint. Only its hash is stored.
 - The member calls `checkInvite({ email, key })`, then `acceptInvite({ acceptanceToken, password? })`, which signs them in. Send `password` only when the check answered `requiresPassword: true`. An existing password is never overwritten.
-- Errors: `INVITE_INVALID` (also any wrong key), `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED`, `INVITE_LOCKED` (403).
+- Errors: `INVITE_INVALID` (also any wrong key), `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_REVOKED`, `INVITE_LOCKED` (403), `INVITE_ACCOUNT_UNVERIFIED` (the address already has an unverified account with a password: its owner resets the password and verifies first). An invite record takes an email or a phone, not both.
 - Admin: `GET /auth/invites`, `POST /auth/invites/:id/resend`, `POST /auth/invites/:id/revoke` (permission `users.invite`). `roleIds` on `POST /auth/invite` also needs `users.invite.roles`.
 - From your own code: `inviteService.createInvite({ email, tenantId, roleIds, invitedBy })`, `listInvites`, `resendInvite`, `revokeInvite`. `createInvite` does not check which roles the inviter may grant: do that yourself.
 

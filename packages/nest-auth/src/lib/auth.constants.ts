@@ -175,6 +175,8 @@ export const INVITE_ERROR_CODES = {
     INVITE_REVOKED: 'INVITE_REVOKED',
     /** Too many wrong keys. An admin must send it again. */
     INVITE_LOCKED: 'INVITE_LOCKED',
+    /** The invited address already has an account with a password, and that address was never verified. */
+    INVITE_ACCOUNT_UNVERIFIED: 'INVITE_ACCOUNT_UNVERIFIED',
     /** Admin routes: no invite with this id in the tenant. */
     INVITE_NOT_FOUND: 'INVITE_NOT_FOUND',
 } as const;

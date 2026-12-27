@@ -30,6 +30,15 @@ Opt-in `invite: { enabled, expiresIn, maxAttempts, keyFormat, acceptWith, create
 - Accepting spends the invite with one conditional update, never overwrites an existing password, marks the invited address verified, adds roles and signs in through the normal login path (MFA still applies).
 - `roleIds` on the HTTP route needs `users.invite.roles`; a role of another tenant is refused.
 
+## Security review (final diff)
+
+Three findings, all fixed with tests:
+- **Mixed email + phone invite:** the key could go to one address while the account was found by the other, signing an inviter in as someone else. An invite record now takes one address, and the account is always resolved by that address, never by a stored user id.
+- **Pre-registered account:** a stranger's account on the invited email got the invite's roles and a verified mark while their password still worked. Refused now with `INVITE_ACCOUNT_UNVERIFIED` until the address is verified.
+- **Cross-tenant roles:** `roleIds` with a body `tenantId` granted global roles in another tenant. Roles are now only granted in the caller's session tenant.
+
+Also: an invite at `maxAttempts` is refused even if the lock write lost a race; accepting always creates the tenant membership; the jwt login provider refuses acceptance tokens.
+
 ## Not done
 
 - Accepting with a passkey (needs #32). `acceptWith` is `password` or `passwordless` for now.

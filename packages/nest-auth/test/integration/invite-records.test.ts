@@ -210,6 +210,7 @@ describe('invite records — link token, accept with a password (defaults)', () 
 
     it('an account that already has a password keeps it; the invite only adds the role and signs in', async () => {
         await post(h, '/auth/signup', { email: 'existing@test.local', password: PW });
+        await usersRepo(h).update({ email: 'existing@test.local' }, { emailVerifiedAt: new Date() }); // they own the address
         const role = await h.get(RoleService).createRole('reviewer', null, null, false, ['posts.review']);
         const result = await invites.inviteUser({ email: 'existing@test.local', roleIds: [role.id] });
         expect(result.isNewUser).toBe(false);
@@ -220,6 +221,44 @@ describe('invite records — link token, accept with a password (defaults)', () 
         // The old password still works; the one sent with the invite was ignored.
         expect(tokenOf((await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'existing@test.local', password: PW } })).body)).toBeTruthy();
         expect((await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'existing@test.local', password: 'Another!Pass9' } })).status).toBeGreaterThanOrEqual(400);
+    });
+
+    it('an account someone pre-registered with the invited email gets nothing until its owner verifies it', async () => {
+        // A stranger signs up with the invitee's address and their own password.
+        await post(h, '/auth/signup', { email: 'squat@test.local', password: 'Stranger!Pass1' });
+        const role = await h.get(RoleService).createRole('squat-role', null, null, false, ['posts.write']);
+        await invites.inviteUser({ email: 'squat@test.local', roleIds: [role.id] });
+        const key = invited(events).key!;
+
+        const check = await post(h, '/auth/invite/check', { email: 'squat@test.local', key });
+        expect(check.status).toBe(400);
+        expect(check.body.code).toBe('INVITE_ACCOUNT_UNVERIFIED');
+        const user = (await usersRepo(h).findOne({ where: { email: 'squat@test.local' } }))!;
+        expect(user.emailVerifiedAt ?? null).toBeNull();
+        expect(await (await user.getUserAccess(null, true))!.getRoles(null)).toHaveLength(0);
+
+        // Once the address is proven the same invite works.
+        await usersRepo(h).update({ id: user.id }, { emailVerifiedAt: new Date() });
+        expect((await post(h, '/auth/invite/check', { email: 'squat@test.local', key })).status).toBe(200);
+    });
+
+    it('an invite is for one address: email and phone together are refused', async () => {
+        await post(h, '/auth/signup', { phone: '+15550009999', email: 'victim@test.local', password: PW });
+        await expect(invites.inviteUser({ email: 'attacker@test.local', phone: '+15550009999' }))
+            .rejects.toMatchObject({ response: { code: 'INVALID_INPUT' } });
+        expect(await invitesRepo(h).findOne({ where: { email: 'attacker@test.local' } })).toBeNull();
+    });
+
+    it('the account is the one that holds the invited address now, not one bound earlier', async () => {
+        const { user } = await invites.inviteUser({ email: 'moved@test.local' });
+        const key = invited(events).key!;
+        await h.get(UserService).updateUser(user.id!, { email: 'moved-away@test.local' });
+        const check = await post(h, '/auth/invite/check', { email: 'moved@test.local', key });
+        const accept = await post(h, '/auth/invite/accept', { acceptanceToken: check.body.acceptanceToken, password: PW });
+        expect(accept.status, JSON.stringify(accept.body)).toBe(200);
+        const me = await request(h.httpServer).get('/auth/me').set('Authorization', `Bearer ${tokenOf(accept.body)}`);
+        expect(me.body.email).toBe('moved@test.local');
+        expect(me.body.id).not.toBe(user.id);
     });
 
     it('token types are not interchangeable', async () => {
@@ -260,6 +299,11 @@ describe('invite records — link token, accept with a password (defaults)', () 
         const escalate = await post(h, '/auth/invite', { email: 'esc@test.local', roleIds: [admin.id] }, inviterToken);
         expect(escalate.status).toBe(403);
         expect(await invitesRepo(h).findOne({ where: { email: 'esc@test.local' } })).toBeNull();
+
+        // Roles only in the caller's own tenant: a body tenantId naming another is refused.
+        const elsewhere = await post(h, '/auth/invite', { email: 'other-tenant@test.local', tenantId: '11111111-1111-4111-8111-111111111111', roleIds: [admin.id] }, adminToken);
+        expect(elsewhere.status).toBe(403);
+        expect(elsewhere.body.code).toBe('ACCESS_DENIED');
 
         const created = await post(h, '/auth/invite', { email: 'http@test.local', roleIds: [inviter.id] }, adminToken);
         expect(created.status, JSON.stringify(created.body)).toBe(201);

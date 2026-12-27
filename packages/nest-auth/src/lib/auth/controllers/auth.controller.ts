@@ -144,6 +144,16 @@ export class AuthController {
         // Granting roles through an invite is its own permission: `users.invite`
         // alone must not let someone hand out an admin role.
         if (input.roleIds?.length) {
+            // Roles are granted where the caller holds the permission: their own
+            // tenant. A body `tenantId` naming another tenant is refused.
+            const sessionTenantId = RequestContext.currentTenantId();
+            if (input.tenantId && input.tenantId !== sessionTenantId) {
+                throw new ForbiddenException({
+                    message: 'Roles can only be granted in the tenant you are signed in to.',
+                    code: ERROR_CODES.ACCESS_DENIED,
+                });
+            }
+            input.tenantId = sessionTenantId ?? undefined;
             const held: string[] = RequestContext.currentSession()?.data?.permissions ?? [];
             if (!held.includes('users.invite.roles')) {
                 throw new ForbiddenException({
