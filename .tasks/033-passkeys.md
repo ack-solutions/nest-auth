@@ -31,6 +31,15 @@ Opt-in `passkey: { enabled, rpId, origins, rpName, userVerification, attestation
 - User verification is required by default and then satisfies MFA.
 - A credential has one owner. The last sign-in method can't be removed. Removing a passkey ends the sessions created with it.
 
+## Security review (final diff)
+
+Three findings, all fixed with tests:
+- **MFA-pending session:** the register routes use optional auth (for the invite case), where the guard lets a session through that has passed the password but not MFA. It could add a passkey and then sign in without MFA. The session branch now requires a fully signed-in session.
+- **Invite path on an existing MFA account:** an invite key alone could add an MFA-skipping passkey. Refused with `MFA_REQUIRED`; the routes also take an acceptance token only under `acceptWith: 'passkey'`.
+- **API keys** could register a passkey for their owner. Register, rename and remove now refuse API-key requests.
+
+Also: a raced duplicate registration answers `PASSKEY_VERIFICATION_FAILED` instead of a 500; the default tenant at sign-in only counts active memberships.
+
 ## Not done
 
 - Sign-in with non-discoverable credentials (would need an identifier, and fake credentials to avoid enumeration).

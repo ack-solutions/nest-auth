@@ -11,7 +11,8 @@ import { DataSource } from 'typeorm';
 import { bootTestApp, type TestAppHandle } from '../helpers/boot-test-app';
 import { attachEventCapture, type EventCapture } from '../helpers/event-capture';
 import { VirtualAuthenticator } from '../helpers/virtual-authenticator';
-import { InviteService, RoleService, NestAuthEvents } from '../../src';
+import { InviteService, RoleService, UserService, NestAuthEvents } from '../../src';
+import { AccessKeyService } from '../../src/lib/user/services/access-key.service';
 import { NestAuthPasskey, NestAuthPasskeyChallenge } from '../../src/lib/auth/entities/passkey.entity';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
 import { PermissionService } from '../../src/lib/permission/services/permission.service';
@@ -251,6 +252,38 @@ describe('passkeys — register, sign in, manage', () => {
         expect((await get(h, '/auth/me', tokenOf(byPasskey.body))).status).toBe(200);
     });
 
+    it('a session that has not passed MFA cannot add a passkey (it would skip MFA from then on)', async () => {
+        await signup(h, 'pending@test.local');
+        await repo(h, NestAuthUser).update({ email: 'pending@test.local' }, { isMfaEnabled: true });
+        const pending = await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'pending@test.local', password: PW } });
+        expect(pending.body.isRequiresMfa).toBe(true);
+        const halfSignedIn = tokenOf(pending.body)!;
+
+        const options = await post(h, '/auth/passkey/register/options', {}, halfSignedIn);
+        expect(options.status).toBe(403);
+        expect(options.body.code).toBe('MFA_REQUIRED');
+        const verify = await post(h, '/auth/passkey/register/verify', { challengeId: '11111111-1111-4111-8111-111111111111', response: {} }, halfSignedIn);
+        expect(verify.status).toBe(403);
+        expect(await repo(h, NestAuthPasskey).count({ where: { user: { email: 'pending@test.local' } } as any })).toBe(0);
+    });
+
+    it('an API key cannot add or remove passkeys, and an invite token is refused where invites are not passkey-accepted', async () => {
+        const token = await signup(h, 'keyed@test.local');
+        const passkey = await register(h, token, device());
+        const user = (await repo(h, NestAuthUser).findOne({ where: { email: 'keyed@test.local' } })) as NestAuthUser;
+        const key = await h.get(AccessKeyService).createAccessKey(user.id!, 'ci');
+        const apiKey = `ApiKey ${key.publicKey}.${key.privateKey}`;
+
+        const add = await request(h.httpServer).post('/auth/passkey/register/options').set('Authorization', apiKey).send({});
+        expect(add.status).toBe(403);
+        expect(add.body.code).toBe('ACCESS_DENIED');
+        expect((await request(h.httpServer).delete(`/auth/passkeys/${passkey.id}`).set('Authorization', apiKey)).status).toBe(403);
+        expect((await get(h, '/auth/passkeys', token)).body).toHaveLength(1);
+
+        const viaInvite = await post(h, '/auth/passkey/register/options', { acceptanceToken: token });
+        expect(viaInvite.status).toBe(400);
+    });
+
     it('token types and audit', async () => {
         const token = await signup(h, 'audit@test.local');
         // An access token is not a challenge id.
@@ -277,6 +310,7 @@ describe('passkeys — a closed, passwordless panel (invite accepted with a pass
                 registration: { enabled: false },
                 passkey: { enabled: true, rpId: RP, origins: [ORIGIN] },
                 invite: { enabled: true, keyFormat: 'code', acceptWith: 'passkey', createUserOnAccept: true },
+                mfa: { enabled: true, allowUserToggle: true, methods: ['email'] },
             } as any,
         });
         events = attachEventCapture(h);
@@ -339,6 +373,20 @@ describe('passkeys — a closed, passwordless panel (invite accepted with a pass
         // With a second passkey, the first can go.
         await register(h, session, device(), 'Phone');
         expect((await request(h.httpServer).delete(`/auth/passkeys/${id}`).set('Authorization', `Bearer ${session}`)).status).toBe(200);
+    });
+
+    it('an existing account with MFA gets no passkey from an invite key alone', async () => {
+        const users = repo(h, NestAuthUser);
+        await h.get(UserService).createUser({ email: 'has-mfa@test.local', isActive: true, emailVerifiedAt: new Date(), isMfaEnabled: true } as any);
+        await invites.createInvite({ email: 'has-mfa@test.local' });
+        const check = await post(h, '/auth/invite/check', { email: 'has-mfa@test.local', key: key() });
+        expect(check.status, JSON.stringify(check.body)).toBe(200);
+
+        const options = await post(h, '/auth/passkey/register/options', { acceptanceToken: check.body.acceptanceToken });
+        expect(options.status).toBe(403);
+        expect(options.body.code).toBe('MFA_REQUIRED');
+        const user = (await users.findOne({ where: { email: 'has-mfa@test.local' } })) as NestAuthUser;
+        expect(await repo(h, NestAuthPasskey).count({ where: { userId: user.id } as any })).toBe(0);
     });
 
     it("an invite's registration challenge cannot be answered for another invite or by a signed-in user", async () => {

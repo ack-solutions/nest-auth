@@ -52,6 +52,7 @@ await client.passkey.rename(id, 'Work laptop');
 await client.passkey.remove(id);
 ```
 
+- Adding, renaming and removing need a full sign-in. A session still waiting for its MFA challenge answers `403 MFA_REQUIRED`, and an API key answers `403 ACCESS_DENIED`: either could otherwise mint a credential that skips the second factor or outlives the key.
 - Removing a passkey ends the sessions that were created with it (`revokeSessionsOnRemove`, default `true`).
 - The last way to sign in can't be removed: `400 PASSKEY_LAST_SIGN_IN_METHOD` unless the account has another passkey, a password, a social account, or one-time-code login is on.
 
@@ -70,6 +71,8 @@ const invite = await client.checkInvite({ email, key });
 await client.passkey.register({ acceptanceToken: invite.acceptanceToken, label: 'Work laptop' });
 // the account now exists, has one passkey and no password, and the member is signed in
 ```
+
+An invite for an address that already has an account **with MFA** can't be finished this way (`403 MFA_REQUIRED`): an invite key alone must not add a credential that skips the second factor. That member signs in and adds a passkey from their account. The passkey routes take an `acceptanceToken` only under `acceptWith: 'passkey'`.
 
 With `acceptWith: 'passkey'`, `POST /auth/invite/accept` is closed: registering a passkey is the only way to finish the invite. A failed prompt leaves the invite open. An account without a password answers `400 PASSWORD_NOT_SET` on `change-password`.
 

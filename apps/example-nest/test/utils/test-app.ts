@@ -7,8 +7,10 @@
  *   - real TypeORM (portable in-memory SQLite — see `setup-env.ts` + `database.config.ts`)
  *   - the same global prefix (`/api`), `ValidationPipe`, and cookie-parser as `main.ts`
  *
- * The only thing we don't do is `app.listen()` — supertest talks to the in-memory
- * HTTP server directly via `app.getHttpServer()`.
+ * The app listens on a free port of 127.0.0.1 and supertest talks to that. Left
+ * unbound, supertest opens a fresh `listen(0)` on `::` for every request, and
+ * on macOS another process's 127.0.0.1 server can hold the same port number, so
+ * a request now and then reaches the wrong server ("Parse Error: Expected HTTP/").
  */
 
 import 'reflect-metadata';
@@ -50,7 +52,7 @@ export async function createTestApp(): Promise<E2EApp> {
     );
     app.setGlobalPrefix('api');
 
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     const bus = moduleRef.get(EventEmitter2, { strict: false });
     const events = attachEventCapture(bus);

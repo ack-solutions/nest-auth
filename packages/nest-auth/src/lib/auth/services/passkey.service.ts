@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, UnauthorizedException, Inject, forwardRef, OnModuleInit, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException, Inject, forwardRef, OnModuleInit, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Equal, LessThan, Not, Repository } from 'typeorm';
@@ -15,6 +15,7 @@ import { NestAuthEvents, ERROR_CODES } from '../../auth.constants';
 import { PasskeyRegisteredEvent, PasskeyRemovedEvent } from '../events/passkey.events';
 import { AuthService } from './auth.service';
 import { InviteService } from './invite.service';
+import { MfaService } from './mfa.service';
 import type { AuthResponseDto } from '../dto/responses/auth.response.dto';
 
 type WebAuthnLib = typeof import('@simplewebauthn/server');
@@ -58,6 +59,7 @@ export class PasskeyService implements OnModuleInit {
         private readonly authService: AuthService,
         @Inject(forwardRef(() => InviteService))
         private readonly inviteService: InviteService,
+        private readonly mfaService: MfaService,
     ) { }
 
     /** Fail at startup, not at the first sign-in, when passkeys are on but can't work. */
@@ -210,16 +212,25 @@ export class PasskeyService implements OnModuleInit {
             inviteTenantId = redeemed.invite.tenantId ?? null;
         }
 
-        const passkey = await this.passkeys.save(this.passkeys.create({
-            userId: user!.id!,
-            credentialId,
-            publicKey: Buffer.from(info.credential.publicKey).toString('base64url'),
-            counter: Number(info.credential.counter) || 0,
-            transports: Array.isArray(info.credential.transports) ? info.credential.transports : (input.response as any)?.response?.transports ?? [],
-            deviceType: info.credentialDeviceType,
-            backedUp: info.credentialBackedUp === true,
-            label: this.cleanLabel(input.label),
-        }));
+        let passkey: NestAuthPasskey;
+        try {
+            passkey = await this.passkeys.save(this.passkeys.create({
+                userId: user!.id!,
+                credentialId,
+                publicKey: Buffer.from(info.credential.publicKey).toString('base64url'),
+                counter: Number(info.credential.counter) || 0,
+                transports: Array.isArray(info.credential.transports) ? info.credential.transports : (input.response as any)?.response?.transports ?? [],
+                deviceType: info.credentialDeviceType,
+                backedUp: info.credentialBackedUp === true,
+                label: this.cleanLabel(input.label),
+            }));
+        } catch {
+            // The unique index on the credential id: two registrations raced.
+            throw new BadRequestException({
+                message: 'This passkey is already registered.',
+                code: ERROR_CODES.PASSKEY_VERIFICATION_FAILED,
+            });
+        }
 
         await this.eventEmitter.emitAsync(
             NestAuthEvents.PASSKEY_REGISTERED,
@@ -363,7 +374,23 @@ export class PasskeyService implements OnModuleInit {
         user: NestAuthUser | null; inviteId?: string; name: string; handle: string;
     }> {
         if (subject.acceptanceToken) {
+            // Only where invites are meant to be accepted this way.
+            if (this.authConfig.getConfig().invite?.acceptWith !== 'passkey') {
+                throw new BadRequestException({
+                    message: 'This invitation is not accepted with a passkey.',
+                    code: ERROR_CODES.INVALID_INPUT,
+                });
+            }
             const { invite, user } = await this.inviteService.resolveAcceptance(subject.acceptanceToken);
+            // An existing account that has MFA must not get a new passkey from an
+            // invite key alone: the passkey would sign in without the second
+            // factor from then on. Its owner signs in and adds one from there.
+            if (user && (await this.mfaService.isRequiresMfa(user.id!))) {
+                throw new ForbiddenException({
+                    message: 'This account uses multi-factor sign-in. Sign in, then add a passkey from your account.',
+                    code: ERROR_CODES.MFA_REQUIRED,
+                });
+            }
             return {
                 user,
                 inviteId: invite.id,
@@ -438,8 +465,8 @@ export class PasskeyService implements OnModuleInit {
 
     /** The tenant to sign in to when the request names none: the account's only membership, if it has exactly one. */
     private async onlyTenantOf(userId: string): Promise<string | null> {
-        const rows = await this.accesses.find({ where: { userId }, select: ['id', 'tenantId'] });
-        const tenantIds = Array.from(new Set(rows.map((r) => r.tenantId).filter(Boolean)));
+        const rows = await this.accesses.find({ where: { userId }, select: ['id', 'tenantId', 'status'] });
+        const tenantIds = Array.from(new Set(rows.filter((r) => !r.status || String(r.status).toLowerCase() === 'active').map((r) => r.tenantId).filter(Boolean)));
         return tenantIds.length === 1 ? (tenantIds[0] as string) : null;
     }
 

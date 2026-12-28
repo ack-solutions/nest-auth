@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UnauthorizedException, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, Patch, Post, UnauthorizedException, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Auth, Public, SkipEmailVerification, SkipMustChangePassword, ApiValidationError } from '../../core';
 import { RateLimit } from '../../core/decorators/rate-limit.decorator';
@@ -30,6 +30,28 @@ export class PasskeyController {
         return userId;
     }
 
+    /**
+     * The user allowed to change passkeys: fully signed in, in person.
+     *
+     * - A session that passed the password but not the MFA challenge is refused.
+     *   On an optional-auth route the guard lets it through, and a passkey added
+     *   from it would then sign in without MFA.
+     * - An API key is refused: a passkey is an interactive credential that would
+     *   outlive the key.
+     */
+    private passkeyOwnerId(): string {
+        const userId = this.currentUserId();
+        const request: any = RequestContext.currentRequest();
+        if (request?.authType === 'api-key' || request?.accessKey) {
+            throw new ForbiddenException({ message: 'Passkeys cannot be managed with an API key.', code: ERROR_CODES.ACCESS_DENIED });
+        }
+        const data: any = RequestContext.currentSession()?.data ?? {};
+        if (data.isMfaEnabled && !data.isMfaVerified) {
+            throw new ForbiddenException({ message: 'Finish the multi-factor sign-in first.', code: ERROR_CODES.MFA_REQUIRED });
+        }
+        return userId;
+    }
+
     @ApiOperation({
         summary: 'Start registering a passkey',
         description: "For the signed-in user, or — with `acceptanceToken` — for the member accepting an invite (`invite.acceptWith: 'passkey'`). Returns WebAuthn creation options and a one-time `challengeId`.",
@@ -41,7 +63,7 @@ export class PasskeyController {
     @Post('passkey/register/options')
     async registerOptions(@Body() input: NestAuthPasskeyRegisterOptionsRequestDto) {
         return this.passkeys.registrationOptions(
-            input?.acceptanceToken ? { acceptanceToken: input.acceptanceToken } : { userId: this.currentUserId() },
+            input?.acceptanceToken ? { acceptanceToken: input.acceptanceToken } : { userId: this.passkeyOwnerId() },
         );
     }
 
@@ -57,7 +79,7 @@ export class PasskeyController {
     @Post('passkey/register/verify')
     async registerVerify(@Body() input: NestAuthPasskeyRegisterVerifyRequestDto) {
         return this.passkeys.verifyRegistration({
-            ...(input.acceptanceToken ? { acceptanceToken: input.acceptanceToken } : { userId: this.currentUserId() }),
+            ...(input.acceptanceToken ? { acceptanceToken: input.acceptanceToken } : { userId: this.passkeyOwnerId() }),
             challengeId: input.challengeId,
             response: input.response,
             label: input.label,
@@ -109,7 +131,7 @@ export class PasskeyController {
     @Auth()
     @Patch('passkeys/:id')
     async rename(@Param('id') id: string, @Body() input: NestAuthPasskeyUpdateRequestDto) {
-        return this.passkeys.renamePasskey(this.currentUserId(), id, input.label);
+        return this.passkeys.renamePasskey(this.passkeyOwnerId(), id, input.label);
     }
 
     @ApiOperation({
@@ -121,6 +143,6 @@ export class PasskeyController {
     @Auth()
     @Delete('passkeys/:id')
     async remove(@Param('id') id: string) {
-        return this.passkeys.removePasskey(this.currentUserId(), id);
+        return this.passkeys.removePasskey(this.passkeyOwnerId(), id);
     }
 }
