@@ -44,7 +44,10 @@ import {
     IInviteCheckResponse,
     IInviteAcceptRequest,
     InviteStatus,
+    IPasskey,
+    IPasskeyOptionsResponse,
 } from '@ackplus/nest-auth-contracts';
+import { createPasskeyCredential, getPasskeyCredential, isPasskeySupported } from '../utils/webauthn';
 import {
     AuthClientConfig,
     HttpResponse,
@@ -517,6 +520,86 @@ export class AuthClient {
         this.noteVerification(response.data?.verification);
         return this.applyLoginResponse(response.data);
     }
+
+    // ── Passkeys (backend `passkey.enabled`) ─────────────────────────────────
+
+    /**
+     * Passkey (WebAuthn) sign-in.
+     *
+     * @example
+     * ```typescript
+     * await authClient.passkey.login();                       // sign in, no email needed
+     * await authClient.passkey.register({ label: 'MacBook' }); // add one while signed in
+     * await authClient.passkey.register({ acceptanceToken });  // accept an invite with a passkey
+     * ```
+     *
+     * `register` and `login` run the browser prompt themselves. Where there is no
+     * `navigator.credentials` (React Native), pass `create` / `get`: a function
+     * that takes the options JSON and returns the response JSON.
+     */
+    readonly passkey = {
+        /** `true` when this environment can show the passkey prompt itself. */
+        isSupported: (): boolean => isPasskeySupported(),
+
+        /**
+         * Register a passkey. Signed in: returns the new passkey. With
+         * `acceptanceToken` (from `checkInvite`): accepts the invite and signs in,
+         * returning a login response.
+         */
+        register: async (
+            input: { label?: string; acceptanceToken?: string; create?: (options: Record<string, any>) => Promise<Record<string, any>> } = {},
+            options?: RequestOptions,
+        ): Promise<IPasskey | IAuthResponse> => {
+            const viaInvite = !!input.acceptanceToken;
+            const body = viaInvite ? { acceptanceToken: input.acceptanceToken } : {};
+            const start = await this.request<IPasskeyOptionsResponse>('POST', this.getEndpoint('passkeyRegisterOptions'), body, viaInvite ? { ...options, skipRefresh: true } : options);
+            if (!start.ok) throw this.handleError(start);
+            const credential = await (input.create ?? createPasskeyCredential)(start.data.options);
+            const finish = await this.request<any>('POST', this.getEndpoint('passkeyRegisterVerify'), {
+                ...body, challengeId: start.data.challengeId, response: credential, ...(input.label ? { label: input.label } : {}),
+            }, viaInvite ? { ...options, skipRefresh: true } : options);
+            if (!finish.ok) throw this.handleError(finish);
+            if (!viaInvite) return finish.data as IPasskey;
+            this.noteVerification(finish.data?.verification);
+            return this.applyLoginResponse(finish.data as IAuthResponse);
+        },
+
+        /** Sign in with a passkey. No identifier: the passkey says who the user is. */
+        login: async (
+            input: { tenantId?: string; get?: (options: Record<string, any>) => Promise<Record<string, any>> } = {},
+            options?: RequestOptions,
+        ): Promise<IAuthResponse> => {
+            const start = await this.request<IPasskeyOptionsResponse>('POST', this.getEndpoint('passkeyLoginOptions'), {}, { ...options, skipRefresh: true });
+            if (!start.ok) throw this.handleError(start);
+            const credential = await (input.get ?? getPasskeyCredential)(start.data.options);
+            const finish = await this.request<IAuthResponse>('POST', this.getEndpoint('passkeyLoginVerify'), {
+                challengeId: start.data.challengeId, response: credential, ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+            }, { ...options, skipRefresh: true });
+            if (!finish.ok) throw this.handleError(finish);
+            this.noteVerification(finish.data?.verification);
+            return this.applyLoginResponse(finish.data);
+        },
+
+        /** The signed-in user's passkeys. */
+        list: async (options?: RequestOptions): Promise<IPasskey[]> => {
+            const response = await this.request<IPasskey[]>('GET', this.getEndpoint('passkeys'), undefined, options);
+            if (!response.ok) throw this.handleError(response);
+            return response.data;
+        },
+
+        rename: async (passkeyId: string, label: string, options?: RequestOptions): Promise<IPasskey> => {
+            const response = await this.request<IPasskey>('PATCH', `${this.getEndpoint('passkeys')}/${encodeURIComponent(passkeyId)}`, { label }, options);
+            if (!response.ok) throw this.handleError(response);
+            return response.data;
+        },
+
+        /** Remove a passkey. Refused (`PASSKEY_LAST_SIGN_IN_METHOD`) when it is the only way to sign in. */
+        remove: async (passkeyId: string, options?: RequestOptions): Promise<IMessageResponse & { revokedSessions: number }> => {
+            const response = await this.request<any>('DELETE', `${this.getEndpoint('passkeys')}/${encodeURIComponent(passkeyId)}`, undefined, options);
+            if (!response.ok) throw this.handleError(response);
+            return response.data;
+        },
+    };
 
     // ── Invites (backend `invite.enabled`) ───────────────────────────────────
 

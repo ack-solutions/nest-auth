@@ -18,6 +18,7 @@ export * from './events/user-refresh-token.event';
 export * from './events/user-registered.event';
 export * from './events/user-invited.event';
 export * from './events/invite.events';
+export * from './events/passkey.events';
 export * from './events/two-factor-code-sent.event';
 export * from './events/email-verification-requested.event';
 export * from './events/phone-verification-requested.event';
@@ -34,6 +35,7 @@ export * from './services/otp-flow.service';
 export * from './services/logout.service';
 export * from './services/session-token.service';
 export * from './services/invite.service';
+export * from './services/passkey.service';
 export * from './services/login-tenant-discovery.service';
 
 // Controllers

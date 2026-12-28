@@ -15,6 +15,7 @@ import { NestAuthAdminUser } from '../admin-console/entities/admin-user.entity';
 import { NestAuthTrustedDevice } from '../auth';
 import { NestAuthBlockedEmailDomain } from '../auth/entities/blocked-email-domain.entity';
 import { NestAuthInvite } from '../auth/entities/invite.entity';
+import { NestAuthPasskey, NestAuthPasskeyChallenge } from '../auth/entities/passkey.entity';
 
 export * from '../user/entities/user.entity';
 export * from '../user/entities/identity.entity';
@@ -31,6 +32,7 @@ export * from '../session/entities/session.entity';
 export * from '../permission/entities/permission.entity';
 export * from '../auth/entities/blocked-email-domain.entity';
 export * from '../auth/entities/invite.entity';
+export * from '../auth/entities/passkey.entity';
 
 
 export const NestAuthEntities = [
@@ -51,4 +53,6 @@ export const NestAuthEntities = [
     NestAuthTrustedDevice,
     NestAuthBlockedEmailDomain,
     NestAuthInvite,
+    NestAuthPasskey,
+    NestAuthPasskeyChallenge,
 ];

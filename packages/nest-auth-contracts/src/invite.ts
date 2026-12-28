@@ -1,8 +1,8 @@
 /** How the invite key is shaped: `token` goes in a link, `code` is short enough to type. */
 export type InviteKeyFormat = 'token' | 'code';
 
-/** How an invite is finished: by setting a password, or with no password at all. */
-export type InviteAcceptWith = 'password' | 'passwordless';
+/** How an invite is finished: by setting a password, with no password at all, or by registering a passkey. */
+export type InviteAcceptWith = 'password' | 'passwordless' | 'passkey';
 
 /** Where an invite stands. Derived, never stored. */
 export type InviteStatus = 'pending' | 'expired' | 'locked' | 'accepted' | 'revoked';

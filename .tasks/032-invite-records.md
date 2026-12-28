@@ -41,7 +41,7 @@ Also: an invite at `maxAttempts` is refused even if the lock write lost a race; 
 
 ## Not done
 
-- Accepting with a passkey (needs #32). `acceptWith` is `password` or `passwordless` for now.
+- (Done since: accepting with a passkey, `acceptWith: 'passkey'`, see 033.)
 - `registration.requireInvitation` is still only reported in client-config; signup does not check for an invite.
 
 ## Verification

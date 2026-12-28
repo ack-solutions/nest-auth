@@ -12,7 +12,8 @@ Every top-level option of `NestAuthModule.forRoot(options)` / `forRootAsync`. On
 | `emailAuth` | enabled | Email + password; `disposable` email blocking | `email-password.md`, `security.md` |
 | `phoneAuth` | disabled | Phone + password | `email-password.md` |
 | `registration` | enabled | Public signup on/off, invitation-only, verified-email requirement, auto-login, profile fields | `email-password.md` |
-| `invite` | disabled (invites are a set-password token) | Invite records: one-time key (`keyFormat`), `expiresIn`, `maxAttempts`, `acceptWith` password or passwordless, `createUserOnAccept` | `email-password.md` |
+| `passkey` | disabled | Passkey (WebAuthn) sign-in: `rpId`, `origins`, `userVerification`; needs `@simplewebauthn/server` | `passwordless-otp.md` |
+| `invite` | disabled (invites are a set-password token) | Invite records: one-time key (`keyFormat`), `expiresIn`, `maxAttempts`, `acceptWith` password, passwordless or passkey, `createUserOnAccept` | `email-password.md` |
 | `password` | argon2, reset token 1h, change signs out other sessions | Hashing (or custom `hash`/`verify`), policy, reset-token lifetime, `revokeSessionsOnChange` | `email-password.md`, `security.md` |
 | `mustChangePassword` | surface only | `enforce: true` hard-blocks users with a temporary password | `email-password.md` |
 | `otp` | 6 digits, 30m | Length, format, lifetime, attempts and generator for every code | `passwordless-otp.md` |

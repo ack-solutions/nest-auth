@@ -69,6 +69,8 @@ export const AUTH_ERROR_CODES = {
 
     // Password
     CURRENT_PASSWORD_INCORRECT: 'CURRENT_PASSWORD_INCORRECT',
+    /** The account has no password (it signs in with a passkey, a code or a social account). */
+    PASSWORD_NOT_SET: 'PASSWORD_NOT_SET',
     NEW_PASSWORD_SAME_AS_CURRENT: 'NEW_PASSWORD_SAME_AS_CURRENT',
     // Password policy
     PASSWORD_TOO_SHORT: 'PASSWORD_TOO_SHORT',
@@ -165,6 +167,18 @@ export const VALIDATION_ERROR_CODES = {
 } as const;
 
 // OTP Error Codes
+// Passkey Error Codes (`passkey.enabled`)
+export const PASSKEY_ERROR_CODES = {
+    PASSKEY_NOT_ENABLED: 'PASSKEY_NOT_ENABLED',
+    /** The challenge is unknown, already used, expired, or was issued for something else. */
+    PASSKEY_CHALLENGE_INVALID: 'PASSKEY_CHALLENGE_INVALID',
+    /** The browser's answer could not be verified. Also the answer for an unknown passkey at sign-in. */
+    PASSKEY_VERIFICATION_FAILED: 'PASSKEY_VERIFICATION_FAILED',
+    PASSKEY_NOT_FOUND: 'PASSKEY_NOT_FOUND',
+    /** Removing this passkey would leave the account with no way to sign in. */
+    PASSKEY_LAST_SIGN_IN_METHOD: 'PASSKEY_LAST_SIGN_IN_METHOD',
+} as const;
+
 // Invite Error Codes (`invite.enabled`)
 export const INVITE_ERROR_CODES = {
     /** No open invite matches this email / phone and key. Also the answer for a wrong key. */
@@ -230,6 +244,7 @@ export const ERROR_CODES = {
     ...VALIDATION_ERROR_CODES,
     ...OTP_ERROR_CODES,
     ...INVITE_ERROR_CODES,
+    ...PASSKEY_ERROR_CODES,
     ...USER_ERROR_CODES,
     ...TENANT_ERROR_CODES,
 } as const;
@@ -299,6 +314,10 @@ export const NestAuthEvents = {
     /** A blocked/disposable email domain was seen at sign-up (emitted in `flag` mode). Payload: { email, domain }. */
     DISPOSABLE_EMAIL_DETECTED: 'nest_auth.disposable_email_detected',
     USER_INVITED: 'nest_auth.user_invited',
+    /** A passkey was registered (`passkey.enabled`). Payload: { user, passkeyId, label }. */
+    PASSKEY_REGISTERED: 'nest_auth.passkey_registered',
+    /** A passkey was removed. Payload: { user, passkeyId, label, revokedSessions }. */
+    PASSKEY_REMOVED: 'nest_auth.passkey_removed',
     /** An invite was accepted (`invite.enabled`). Payload: { invite, user, isNewUser, tenantId }. */
     INVITE_ACCEPTED: 'nest_auth.invite_accepted',
     /** An invite was revoked. Payload: { invite, tenantId, actorId }. */

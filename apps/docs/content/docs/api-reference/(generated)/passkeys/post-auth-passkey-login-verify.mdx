@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/passkey/login/verify'
+description: 'Same response as POST /auth/login. `401 PASSKEY_VERIFICATION_FAILED` for an unknown passkey, a bad signature, a wrong origin or a signature counter that went back.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Finish a passkey sign-in
+
+<EndpointDocs method="post" path="/auth/passkey/login/verify" />

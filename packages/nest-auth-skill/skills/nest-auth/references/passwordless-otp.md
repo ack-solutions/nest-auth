@@ -67,3 +67,38 @@ export async function passwordlessLogin(auth: AuthClient, email: string, code: s
 ## Worth suggesting
 
 The send endpoint emails or texts on behalf of anonymous callers. Rate limiting (`security.md`) is a sensible addition when it is public; offer it rather than adding it silently.
+
+## Passkeys (WebAuthn)
+
+Sign-in with a fingerprint, face or security key. Install `@simplewebauthn/server@13`, add the `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables, then:
+
+```ts
+import type { IAuthModuleOptions } from '@ackplus/nest-auth';
+
+export const passkeyOptions: Partial<IAuthModuleOptions> = {
+  passkey: {
+    enabled: true,
+    rpId: 'example.com',                  // bare domain; never change it later
+    origins: ['https://app.example.com'], // every origin the app is served from
+    userVerification: 'required',         // default; a passkey sign-in then also satisfies MFA
+  },
+};
+```
+
+```ts
+import { AuthClient } from '@ackplus/nest-auth-client';
+
+export async function passkeyFlows(auth: AuthClient) {
+  if (!auth.passkey.isSupported()) return;
+  await auth.passkey.login();                       // no email: the passkey says who the user is
+  await auth.passkey.register({ label: 'MacBook' }); // while signed in
+  const mine = await auth.passkey.list();
+  if (mine.length > 1) await auth.passkey.remove(mine[0].id);
+}
+```
+
+- Never write your own WebAuthn routes or challenge store: the package checks the challenge (single use, 5 minutes, bound to its ceremony and user), the origin, the relying party, the signature and the signature counter.
+- Refusals answer `PASSKEY_VERIFICATION_FAILED`; a stale challenge `PASSKEY_CHALLENGE_INVALID`; removing the only sign-in method `PASSKEY_LAST_SIGN_IN_METHOD`.
+- A panel with no passwords: `registration: { enabled: false }`, `invite: { enabled: true, acceptWith: 'passkey', createUserOnAccept: true }`, and the member finishes with `auth.passkey.register({ acceptanceToken })` after `checkInvite`.
+- React Native / no `navigator.credentials`: pass `get` / `create` functions that take the options JSON and return the response JSON.
+- Events: `PASSKEY_REGISTERED`, `PASSKEY_REMOVED`. Sign-ins use `LOGGED_IN` / `LOGIN_FAILED` with provider `passkey`.

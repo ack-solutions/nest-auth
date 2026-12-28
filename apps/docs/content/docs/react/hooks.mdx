@@ -120,6 +120,20 @@ await verify('email', code);                          // the session data (and t
 
 Pair it with [`<RequireVerification>`](/docs/react/guards#requireverification). See [Contact verification](/docs/recipes/contact-verification).
 
+## `usePasskey()`
+
+*Since 2.21.0, with the backend's `passkey.enabled`.*
+
+```tsx
+const { isSupported, login, register, acceptInvite, list, rename, remove } = usePasskey();
+
+await login();                                   // sign in with a passkey, no email
+await register({ label: 'MacBook' });            // add one while signed in
+await acceptInvite({ acceptanceToken, label });  // accept an invite with a passkey
+```
+
+See [Passkeys](/docs/authentication/passkeys).
+
 ## Re-render behavior
 
 Each hook subscribes to its own slice of context. `useUser()` re-renders when `sessionData` changes; `useHasRole('admin')` re-renders when the user's roles change. Components that only need a boolean don't re-render on token refresh.

@@ -33,7 +33,7 @@ NestAuthModule.forRoot({
     expiresIn: '48h',          // default
     maxAttempts: 5,            // default: wrong keys before the invite locks
     keyFormat: 'token',        // 'token' (link, default) or 'code' (typed, XXXX-XXXX)
-    acceptWith: 'password',    // 'password' (default) or 'passwordless'
+    acceptWith: 'password',    // 'password' (default), 'passwordless' or 'passkey'
     createUserOnAccept: false, // true: no account until the invite is accepted
   },
 });
@@ -93,6 +93,8 @@ An invite is accepted once. The `acceptanceToken` lasts 15 minutes and stops wor
 
 **Without a password.** With `acceptWith: 'passwordless'`, nothing is set and `requiresPassword` is `false`. The member is signed in by the acceptance and afterwards signs in with your passwordless method (email / SMS code, social). An account that already has a password keeps it in both modes; an invite never overwrites one.
 
+**With a passkey.** With `acceptWith: 'passkey'` (needs [`passkey.enabled`](/docs/authentication/passkeys)) the member finishes by registering a passkey: `client.passkey.register({ acceptanceToken })`. `POST /auth/invite/accept` is closed in that mode.
+
 React: `useNestAuth()` has `checkInvite` and `acceptInvite`. Flutter: `client.checkInvite(email:, key:)` and `auth.acceptInvite(acceptanceToken:, password:)`.
 
 ### 3. What can go wrong for the member
@@ -135,7 +137,8 @@ For an admin panel where nobody can sign up and nobody has a password:
 
 ```ts
 registration: { enabled: false },
-invite: { enabled: true, keyFormat: 'code', acceptWith: 'passwordless', createUserOnAccept: true },
+passkey: { enabled: true, rpId: 'example.com', origins: ['https://admin.example.com'] },
+invite: { enabled: true, keyFormat: 'code', acceptWith: 'passkey', createUserOnAccept: true },
 ```
 
 With `createUserOnAccept`, an invite that is never used leaves no empty account behind. (`inviteUser()` returns no `user` then; use `createInvite()`, which says so in its type.)

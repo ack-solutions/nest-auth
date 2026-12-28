@@ -40,6 +40,9 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `POST /auth/login/select-tenant` | `{ selectionToken, tenantId, rememberMe? }` | finishes a login that returned `requiresTenantSelection` (ISOLATED + `tenant.discoverOnLogin`) |
 | `POST /auth/invite` | `{ email? , phone?, tenantId?, metadata?, roleIds? }` | needs the `users.invite` permission; `roleIds` also `users.invite.roles` |
 | `POST /auth/invite/check`, `POST /auth/invite/accept` | `{ email \| phone, key }` → `acceptanceToken`; then `{ acceptanceToken, password? }` | backend `invite.enabled`; accept answers like login. `INVITE_INVALID` / `_EXPIRED` / `_USED` / `_REVOKED` / `_LOCKED` |
+| `POST /auth/passkey/login/options`, `POST /auth/passkey/login/verify` | none → `{ challengeId, options }`; then `{ challengeId, response, tenantId? }` | backend `passkey.enabled`; verify answers like login. `PASSKEY_VERIFICATION_FAILED`, `PASSKEY_CHALLENGE_INVALID` |
+| `POST /auth/passkey/register/options`, `POST /auth/passkey/register/verify` | `{ acceptanceToken? }`; then `{ challengeId, response, label?, acceptanceToken? }` | signed in, or with an invite `acceptanceToken` (then it signs in) |
+| `GET /auth/passkeys`, `PATCH /auth/passkeys/:id`, `DELETE /auth/passkeys/:id` | `{ label }` on PATCH | signed in; DELETE can answer `PASSKEY_LAST_SIGN_IN_METHOD` |
 | `GET /auth/invites`, `POST /auth/invites/:id/resend`, `POST /auth/invites/:id/revoke` | `?status=` on the list | `users.invite` permission |
 
 Login `credentials` by `providerName`:

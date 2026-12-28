@@ -1,0 +1,10 @@
+---
+title: 'DELETE /auth/passkeys/{id}'
+description: 'Ends the sessions created with it. `400 PASSKEY_LAST_SIGN_IN_METHOD` when it is the only way to sign in to the account.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Remove a passkey
+
+<EndpointDocs method="delete" path="/auth/passkeys/{id}" />

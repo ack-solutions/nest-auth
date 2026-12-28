@@ -9,6 +9,9 @@ export type RateLimitBucket =
     | 'passwordlessSend'
     /** `send-email-verification` / `send-phone-verification` (2.20.0). */
     | 'verificationSend'
+    /** Passkey options / verify routes (2.21.0). */
+    | 'passkeyOptions'
+    | 'passkeyVerify'
     | 'mfaVerify'
     | 'adminLogin'
     | 'adminReset';

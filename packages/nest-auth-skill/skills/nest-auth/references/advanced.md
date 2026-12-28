@@ -55,6 +55,7 @@ Register the listener in a module's `providers`. How the message is sent is up t
 | `PASSWORDLESS_CODE_REQUESTED` | passwordless send | `user`, `channel`, `code` |
 | `TWO_FACTOR_CODE_SENT` | MFA email/SMS challenge | `user`, `method`, `code` |
 | `USER_INVITED` | invitation issued or sent again | `user`, `token`, `isNewUser`; with `invite.enabled`: `key`, `invite`, `resent` (and `token` is empty) |
+| `PASSKEY_REGISTERED`, `PASSKEY_REMOVED` | passkeys (`passkey.enabled`) | `user`, `passkeyId`, `label`; removed also `revokedSessions` |
 | `INVITE_ACCEPTED`, `INVITE_REVOKED`, `INVITE_LOCKED` | invite records (`invite.enabled`) | `invite`; accepted also `user`, `isNewUser` |
 | `REGISTERED`, `LOGGED_IN`, `LOGIN_FAILED`, `LOGGED_OUT`, `LOGGED_OUT_ALL`, `REFRESH_TOKEN` | session lifecycle | `user`, context |
 | `PASSWORD_CHANGED`, `PASSWORD_RESET`, `TWO_FACTOR_ENABLED`, `TWO_FACTOR_DISABLED`, `TWO_FACTOR_VERIFIED`, `MFA_RECOVERY_CODE_USED` | security changes | `user` |

@@ -630,6 +630,8 @@ export class AuthService {
         tenantId: string | null;
         isPlatformAccess: boolean;
         allowAutoJoin: boolean;
+        /** Extra fields for the new session's data (e.g. the passkey it was created with). */
+        sessionData?: Record<string, unknown>;
     }): Promise<AuthResponseDto> {
         const { input, provider, tenantId: resolvedTenantId, isPlatformAccess, allowAutoJoin } = args;
         const { guard, tenantId } = input;
@@ -695,6 +697,12 @@ export class AuthService {
             isPlatformAccess: isPlatformAccess ?? false
         });
 
+        if (args.sessionData && Object.keys(args.sessionData).length) {
+            session = await this.sessionManager.updateSession(session.id, {
+                data: { ...session.data, ...args.sessionData },
+            });
+        }
+
         if (isRequiresMfa) {
             isTrusted = await this.checkTrustedDevice(user);
 
@@ -743,6 +751,26 @@ export class AuthService {
             ?? ({ providerName: 'invite', skipMfa: false } as unknown as BaseAuthProvider));
         const input = { providerName: 'invite', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto;
         return this.completeLogin({ input, provider, user, tenantId, isPlatformAccess: false, allowAutoJoin: false });
+    }
+
+    /**
+     * Sign in with a verified passkey (`PasskeyService`). The normal login path.
+     * When the device checked the user (`userVerified`), the passkey is itself a
+     * second factor, so no further MFA challenge follows; otherwise MFA applies.
+     * The session remembers the passkey, so removing it can end that session.
+     */
+    async signInWithPasskey(user: NestAuthUser, tenantId: string | null, opts: { userVerified: boolean; passkeyId: string }): Promise<AuthResponseDto> {
+        const provider = { providerName: 'passkey', skipMfa: opts.userVerified } as unknown as BaseAuthProvider;
+        const input = { providerName: 'passkey', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto;
+        return this.completeLogin({
+            input, provider, user, tenantId, isPlatformAccess: false, allowAutoJoin: false,
+            sessionData: { passkeyId: opts.passkeyId },
+        });
+    }
+
+    /** Record a failed passkey sign-in on `LOGIN_FAILED` (audit kind `login_failed`). */
+    async reportPasskeyLoginFailed(error: any, tenantId?: string | null): Promise<void> {
+        await this.emitLoginFailed({ providerName: 'passkey', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto, error);
     }
 
     /** Best-effort emit of LOGIN_FAILED for the audit trail / lockout monitoring. */

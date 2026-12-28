@@ -8,6 +8,7 @@
     "admin-tenants",
     "admin-users",
     "authentication",
-    "mfa"
+    "mfa",
+    "passkeys"
   ]
 }

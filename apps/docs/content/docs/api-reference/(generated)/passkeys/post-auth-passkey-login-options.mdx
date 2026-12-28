@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/passkey/login/options'
+description: 'Returns WebAuthn request options and a one-time `challengeId`. Takes no identifier and answers the same for everyone: the passkey itself says who is signing in.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Start a passkey sign-in
+
+<EndpointDocs method="post" path="/auth/passkey/login/options" />

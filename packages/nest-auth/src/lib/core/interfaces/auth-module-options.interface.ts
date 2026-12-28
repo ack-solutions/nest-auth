@@ -414,6 +414,33 @@ export interface IAuthorizationHooks {
     liveSessionRoles?: boolean | { ttl?: string | number };
 }
 
+/** See {@link IAuthModuleOptions.passkey}. */
+export interface IPasskeyOptions {
+    enabled?: boolean;
+    /**
+     * The relying-party id: your site's registrable domain, without scheme or
+     * port (`example.com`, or `localhost` in development). Passkeys are bound to
+     * it for good: changing it later orphans every registered passkey.
+     */
+    rpId?: string;
+    /** The name the browser shows. Default: `appName`. */
+    rpName?: string;
+    /** Every origin your app is served from, e.g. `['https://app.example.com']`. An answer from another origin is refused. */
+    origins?: string[];
+    /**
+     * `'required'` (default): the device must check the user (PIN, fingerprint,
+     * face), and a passkey sign-in then also satisfies MFA.
+     * `'preferred'` / `'discouraged'`: not enforced; MFA still applies after sign-in.
+     */
+    userVerification?: 'required' | 'preferred' | 'discouraged';
+    /** Attestation conveyance. Default `'none'`. */
+    attestation?: 'none' | 'direct';
+    /** How long a challenge stays answerable. Default `'5m'`. */
+    challengeTtl?: string | number;
+    /** Removing a passkey ends the sessions that were created with it. Default `true`. */
+    revokeSessionsOnRemove?: boolean;
+}
+
 /** See {@link IAuthModuleOptions.invite}. */
 export interface IInviteOptions {
     enabled?: boolean;
@@ -430,8 +457,9 @@ export interface IInviteOptions {
      * `'password'` (default): accepting sets a password, unless the account
      * already has one. `'passwordless'`: no password is set; the member signs in
      * afterwards with your passwordless method (OTP, social…).
+     * `'passkey'`: the member registers a passkey to accept (needs `passkey.enabled`).
      */
-    acceptWith?: 'password' | 'passwordless';
+    acceptWith?: 'password' | 'passwordless' | 'passkey';
     /**
      * Create the account only when the invite is accepted, so unused invites
      * leave no empty accounts. Default `false` (the account is created when the
@@ -445,6 +473,7 @@ export interface IInviteOptions {
  */
 export interface IAuthAuditEvent {
     type: 'login' | 'login_failed' | 'logout' | 'signup' | 'password_change' | 'mfa_enable' | 'mfa_disable' | 'session_revoke'
+        | 'passkey_registered' | 'passkey_removed'
         | 'invite_created' | 'invite_resent' | 'invite_revoked' | 'invite_accepted' | 'invite_locked';
     userId?: string;
     ip?: string;
@@ -882,6 +911,13 @@ export interface IAuthModuleOptions {
      * you don't use `synchronize`).
      */
     invite?: IInviteOptions;
+
+    /**
+     * Passkey (WebAuthn) sign-in (2.21.0). Off by default. Needs the optional
+     * `@simplewebauthn/server` package (v13) and the `nest_auth_passkeys` and
+     * `nest_auth_passkey_challenges` tables.
+     */
+    passkey?: IPasskeyOptions;
 
 
     /**

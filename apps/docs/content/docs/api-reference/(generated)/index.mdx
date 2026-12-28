@@ -3,7 +3,7 @@ title: All Endpoints
 description: Generated reference for every operation in the OpenAPI spec.
 ---
 
-The library exposes 82 endpoints, grouped below by tag. Each page documents the request body, query / path parameters, every response status code, and a copy-pasteable curl example.
+The library exposes 89 endpoints, grouped below by tag. Each page documents the request body, query / path parameters, every response status code, and a copy-pasteable curl example.
 
 ## Admin-blocked-email-domains
 
@@ -110,4 +110,14 @@ The library exposes 82 endpoints, grouped below by tag. Each page documents the 
 - [`POST /auth/mfa/toggle`](/docs/api-reference/mfa/post-auth-mfa-toggle) — Enable or disable MFA for the current user
 - [`POST /auth/mfa/verify-totp-setup`](/docs/api-reference/mfa/post-auth-mfa-verify-totp-setup) — Verify TOTP Setup
 - [`DELETE /auth/mfa/devices/{deviceId}`](/docs/api-reference/mfa/delete-auth-mfa-devices-deviceid) — Remove a registered MFA device
+
+## Passkeys
+
+- [`GET /auth/passkeys`](/docs/api-reference/passkeys/get-auth-passkeys) — List the signed-in user's passkeys
+- [`POST /auth/passkey/login/options`](/docs/api-reference/passkeys/post-auth-passkey-login-options) — Start a passkey sign-in
+- [`POST /auth/passkey/login/verify`](/docs/api-reference/passkeys/post-auth-passkey-login-verify) — Finish a passkey sign-in
+- [`POST /auth/passkey/register/options`](/docs/api-reference/passkeys/post-auth-passkey-register-options) — Start registering a passkey
+- [`POST /auth/passkey/register/verify`](/docs/api-reference/passkeys/post-auth-passkey-register-verify) — Finish registering a passkey
+- [`PATCH /auth/passkeys/{id}`](/docs/api-reference/passkeys/patch-auth-passkeys-id) — Rename a passkey
+- [`DELETE /auth/passkeys/{id}`](/docs/api-reference/passkeys/delete-auth-passkeys-id) — Remove a passkey
 

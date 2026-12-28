@@ -1,0 +1,10 @@
+---
+title: 'POST /auth/passkey/register/options'
+description: 'For the signed-in user, or — with `acceptanceToken` — for the member accepting an invite (`invite.acceptWith: ''passkey''`). Returns WebAuthn creation options and a one-time `challengeId`.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# Start registering a passkey
+
+<EndpointDocs method="post" path="/auth/passkey/register/options" />

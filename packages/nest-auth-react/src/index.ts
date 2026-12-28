@@ -20,6 +20,7 @@ export { useHasRole, useHasPermission } from './hooks/use-has-role';
 export { useAuthHeaderFn, useAuthHeaderFnSync } from './hooks/use-auth-header-fn';
 export { useClientConfig, useMultiAccountEnabled, UseClientConfigResult } from './hooks/use-client-config';
 export { useVerification, UseVerificationResult } from './hooks/use-verification';
+export { usePasskey, UsePasskeyResult } from './hooks/use-passkey';
 
 
 // Guards

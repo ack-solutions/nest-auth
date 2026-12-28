@@ -38,6 +38,11 @@ class NestAuthClient {
   static const _selectLoginTenantPath = '/auth/login/select-tenant';
   static const _signupPath = '/auth/signup';
   static const _inviteCheckPath = '/auth/invite/check';
+  static const _passkeyRegisterOptionsPath = '/auth/passkey/register/options';
+  static const _passkeyRegisterVerifyPath = '/auth/passkey/register/verify';
+  static const _passkeyLoginOptionsPath = '/auth/passkey/login/options';
+  static const _passkeyLoginVerifyPath = '/auth/passkey/login/verify';
+  static const _passkeysPath = '/auth/passkeys';
   static const _inviteAcceptPath = '/auth/invite/accept';
   static const _logoutPath = '/auth/logout';
   static const _refreshPath = '/auth/refresh-token';
@@ -191,6 +196,85 @@ class NestAuthClient {
     }
     return auth;
   }
+
+  // --- Passkeys (backend `passkey.enabled`) ----------------------------------
+  //
+  // The SDK does the server half of each ceremony. Your app runs the platform
+  // prompt in between, with a passkey plugin (e.g. `passkeys`,
+  // `credential_manager`) that takes and returns the WebAuthn JSON.
+
+  /// Start a passkey sign-in: `options` for the platform prompt, and the
+  /// `challengeId` to send back with its result. Takes no identifier.
+  Future<PasskeyOptions> passkeyLoginOptions() async => PasskeyOptions.fromJson(
+      await _send('POST', _passkeyLoginOptionsPath, body: {}, auth: false));
+
+  /// Finish a passkey sign-in with the platform's response JSON. Persists
+  /// tokens like [login]. `PASSKEY_VERIFICATION_FAILED` when it is refused.
+  Future<AuthResponse> passkeyLoginVerify({
+    required String challengeId,
+    required Map<String, dynamic> response,
+    String? tenantId,
+  }) async {
+    final json = await _send('POST', _passkeyLoginVerifyPath,
+        body: {
+          'challengeId': challengeId,
+          'response': response,
+          if (tenantId != null) 'tenantId': tenantId,
+        },
+        auth: false);
+    final auth = AuthResponse.fromJson(json);
+    if (auth.accessToken.isNotEmpty) {
+      await _storeTokens(auth.accessToken, auth.refreshToken);
+    }
+    return auth;
+  }
+
+  /// Start registering a passkey: for the signed-in user, or — with
+  /// [acceptanceToken] from [checkInvite] — for the member accepting an invite.
+  Future<PasskeyOptions> passkeyRegisterOptions({String? acceptanceToken}) async =>
+      PasskeyOptions.fromJson(await _send('POST', _passkeyRegisterOptionsPath,
+          body: {if (acceptanceToken != null) 'acceptanceToken': acceptanceToken},
+          auth: acceptanceToken == null));
+
+  /// Finish registering. Signed in: returns the new passkey as JSON. With
+  /// [acceptanceToken]: accepts the invite, persists the tokens it returns and
+  /// returns that login response as JSON (`AuthResponse.fromJson`).
+  Future<Map<String, dynamic>> passkeyRegisterVerify({
+    required String challengeId,
+    required Map<String, dynamic> response,
+    String? label,
+    String? acceptanceToken,
+  }) async {
+    final json = await _send('POST', _passkeyRegisterVerifyPath,
+        body: {
+          'challengeId': challengeId,
+          'response': response,
+          if (label != null) 'label': label,
+          if (acceptanceToken != null) 'acceptanceToken': acceptanceToken,
+        },
+        auth: acceptanceToken == null);
+    if (acceptanceToken != null) {
+      final auth = AuthResponse.fromJson(json);
+      if (auth.accessToken.isNotEmpty) {
+        await _storeTokens(auth.accessToken, auth.refreshToken);
+      }
+    }
+    return json;
+  }
+
+  /// The signed-in user's passkeys.
+  Future<List<Passkey>> listPasskeys() async {
+    final json = await _send('GET', _passkeysPath, auth: true);
+    final rows = json['data'] as List<dynamic>? ?? const [];
+    return rows
+        .map((e) => Passkey.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Remove a passkey. `PASSKEY_LAST_SIGN_IN_METHOD` when it is the only way
+  /// to sign in to the account.
+  Future<Map<String, dynamic>> removePasskey(String passkeyId) =>
+      _send('DELETE', '$_passkeysPath/$passkeyId', auth: true);
 
   /// Social login — acquire the provider token natively first.
   ///
@@ -508,6 +592,8 @@ class NestAuthClient {
     final http.Response res;
     if (method == 'GET') {
       res = await _http.get(uri, headers: headers);
+    } else if (method == 'DELETE') {
+      res = await _http.delete(uri, headers: headers);
     } else {
       res = await _http.post(
         uri,

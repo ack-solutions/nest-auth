@@ -72,3 +72,6 @@ export { hasRole, hasPermission, hasAnyAccess, hasAllAccess } from './utils/role
 // re-deriving the classification from status codes.
 export { classifyAuthFailure, defaultMessageForStatus } from './utils/auth-failure';
 export type { AuthFailureKind } from './utils/auth-failure';
+
+// Passkeys (browser side of the ceremony)
+export { isPasskeySupported, createPasskeyCredential, getPasskeyCredential } from './utils/webauthn';

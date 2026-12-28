@@ -260,6 +260,15 @@ export class PasswordService {
                 });
             }
 
+            // An account without a password (passkey, one-time code or social
+            // sign-in only) has no current password to check: say so plainly.
+            if (!user.passwordHash) {
+                throw new BadRequestException({
+                    message: 'This account has no password. Use "forgot password" to set one.',
+                    code: ERROR_CODES.PASSWORD_NOT_SET,
+                });
+            }
+
             const isValid = await user.validatePassword(input.currentPassword);
             if (!isValid) {
                 throw new BadRequestException({

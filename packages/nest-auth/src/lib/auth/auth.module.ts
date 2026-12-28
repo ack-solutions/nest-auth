@@ -32,6 +32,9 @@ import { LoginTenantDiscoveryService } from './services/login-tenant-discovery.s
 import { NestAuthUserAccess } from '../user/entities/user-access.entity';
 import { PermissionModule } from '../permission';
 import { NestAuthInvite } from './entities/invite.entity';
+import { NestAuthPasskey, NestAuthPasskeyChallenge } from './entities/passkey.entity';
+import { PasskeyService } from './services/passkey.service';
+import { PasskeyController } from './controllers/passkey.controller';
 import { NestAuthRole } from '../role/entities/role.entity';
 
 @Module({
@@ -49,6 +52,8 @@ import { NestAuthRole } from '../role/entities/role.entity';
             NestAuthUserAccess,
             NestAuthInvite,
             NestAuthRole,
+            NestAuthPasskey,
+            NestAuthPasskeyChallenge,
         ]),
         forwardRef(() => CoreModule),
         forwardRef(() => UserModule),
@@ -70,9 +75,10 @@ import { NestAuthRole } from '../role/entities/role.entity';
         LogoutService,
         SessionTokenService,
         InviteService,
+        PasskeyService,
         DisposableEmailService,
     ],
-    controllers: [AuthController, MfaController],
+    controllers: [AuthController, MfaController, PasskeyController],
     exports: [
         AuthService,
         PasswordService,
@@ -82,6 +88,7 @@ import { NestAuthRole } from '../role/entities/role.entity';
         LogoutService,
         SessionTokenService,
         InviteService,
+        PasskeyService,
         MfaService,
         NestAuthAuthGuard,
         TokenResponseInterceptor,

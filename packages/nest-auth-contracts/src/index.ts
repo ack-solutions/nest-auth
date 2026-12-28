@@ -146,3 +146,13 @@ export type {
     IInviteCheckResponse,
     IInviteAcceptRequest,
 } from './invite';
+
+// Passkeys (from passkey.ts)
+export type {
+    IPasskey,
+    IPasskeyOptionsResponse,
+    IPasskeyRegisterOptionsRequest,
+    IPasskeyRegisterVerifyRequest,
+    IPasskeyLoginVerifyRequest,
+    IPasskeyUpdateRequest,
+} from './passkey';

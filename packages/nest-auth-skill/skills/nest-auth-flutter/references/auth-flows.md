@@ -91,6 +91,23 @@ Future<void> changePassword(NestAuthClient client, String current, String next) 
 
 The request step answers the same way whether or not the account exists; keep the message neutral. An invited user sets a first password with the same `resetPassword`, using the token from the invitation link (deep link).
 
+Passkeys (backend `passkey.enabled`): the SDK does the server half; a passkey plugin shows the prompt and returns the WebAuthn JSON.
+
+```dart
+import 'package:nest_auth_flutter/nest_auth_flutter.dart';
+
+Future<AuthResponse> passkeySignIn(
+  NestAuthClient client,
+  Future<Map<String, dynamic>> Function(Map<String, dynamic> options) prompt,
+) async {
+  final start = await client.passkeyLoginOptions();
+  final response = await prompt(start.options);
+  return client.passkeyLoginVerify(challengeId: start.challengeId, response: response);
+}
+```
+
+Registration is the same pair: `passkeyRegisterOptions()` / `passkeyRegisterVerify(...)`; pass `acceptanceToken` to both to accept an invite. `listPasskeys()` and `removePasskey(id)` manage them.
+
 When the backend uses invite records (`invite.enabled`), the invitation carries a key, and accepting signs the member in:
 
 ```dart

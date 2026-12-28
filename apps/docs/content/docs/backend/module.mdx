@@ -104,8 +104,23 @@ invite?: {                              // 2.21.0 — see recipes/inviting-membe
   expiresIn?: string | number;          // default: '48h'
   maxAttempts?: number;                 // default: 5
   keyFormat?: 'token' | 'code';         // default: 'token'
-  acceptWith?: 'password' | 'passwordless'; // default: 'password'
+  acceptWith?: 'password' | 'passwordless' | 'passkey'; // default: 'password'
   createUserOnAccept?: boolean;         // default: false
+};
+```
+
+### Passkeys
+
+```ts
+passkey?: {                             // 2.21.0 — see authentication/passkeys
+  enabled?: boolean;                    // default: false; needs @simplewebauthn/server
+  rpId?: string;                        // required: 'example.com'
+  origins?: string[];                   // required: ['https://app.example.com']
+  rpName?: string;                      // default: appName
+  userVerification?: 'required' | 'preferred' | 'discouraged'; // default: 'required'
+  attestation?: 'none' | 'direct';      // default: 'none'
+  challengeTtl?: string | number;       // default: '5m'
+  revokeSessionsOnRemove?: boolean;     // default: true
 };
 ```
 

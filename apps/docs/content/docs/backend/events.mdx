@@ -45,6 +45,8 @@ export class AuthEventsListener {
 |---|---|---|
 | `UserRegisteredEvent` | `NestAuthEvents.REGISTERED` | `user`, `payload` (the original signup body — open-ended), `request` |
 | `UserInvitedEvent` | `NestAuthEvents.USER_INVITED` | `user`, `tenantId`, `token` (single-use set-password token — for the invite email; never logged/returned), `key` + `invite` + `resent` with `invite.enabled` (2.21.0, see [Inviting members](/docs/recipes/inviting-members)), `isNewUser`, `invitedBy`, `metadata` |
+| `PasskeyRegisteredEvent` | `NestAuthEvents.PASSKEY_REGISTERED` | *(2.21.0, `passkey.enabled`)* `user`, `passkeyId`, `label` |
+| `PasskeyRemovedEvent` | `NestAuthEvents.PASSKEY_REMOVED` | *(2.21.0)* `user`, `passkeyId`, `label`, `revokedSessions` |
 | `InviteAcceptedEvent` | `NestAuthEvents.INVITE_ACCEPTED` | *(2.21.0, `invite.enabled`)* `invite`, `user`, `isNewUser`, `tenantId` |
 | `InviteRevokedEvent` | `NestAuthEvents.INVITE_REVOKED` | *(2.21.0)* `invite`, `tenantId`, `actorId` |
 | `InviteLockedEvent` | `NestAuthEvents.INVITE_LOCKED` | *(2.21.0)* `invite`, `tenantId`: too many wrong keys |

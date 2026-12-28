@@ -94,7 +94,7 @@ export class InviteService {
             expiresIn: o.expiresIn ?? '48h',
             maxAttempts: Number.isInteger(o.maxAttempts) && (o.maxAttempts as number) > 0 ? (o.maxAttempts as number) : 5,
             keyFormat: (o.keyFormat === 'code' ? 'code' : 'token') as InviteKeyFormat,
-            acceptWith: (o.acceptWith === 'passwordless' ? 'passwordless' : 'password') as InviteAcceptWith,
+            acceptWith: (o.acceptWith === 'passwordless' || o.acceptWith === 'passkey' ? o.acceptWith : 'password') as InviteAcceptWith,
             createUserOnAccept: o.createUserOnAccept === true,
         };
     }
@@ -325,8 +325,26 @@ export class InviteService {
      * roles, and sign the member in. The invite can be accepted once.
      */
     async acceptInvite(input: { acceptanceToken: string; password?: string }): Promise<AuthResponseDto> {
+        // Under `acceptWith: 'passkey'` the only way in is registering a passkey
+        // (`POST /auth/passkey/register/verify` with the acceptance token).
+        if (this.options.enabled && this.options.acceptWith === 'passkey') {
+            throw new BadRequestException({
+                message: 'This invitation is accepted by registering a passkey.',
+                code: ERROR_CODES.INVALID_INPUT,
+            });
+        }
+        const { user, invite } = await this.redeemAcceptance(input);
+        return this.authService.signInAcceptedInvite(user, invite.tenantId ?? null);
+    }
+
+    /**
+     * The open invite an acceptance token stands for, and the account it is for
+     * (null when it doesn't exist yet). Throws like {@link acceptInvite} when the
+     * token or the invite is no longer good. Spends nothing.
+     */
+    async resolveAcceptance(acceptanceToken: string): Promise<{ invite: NestAuthInvite; user: NestAuthUser | null }> {
         this.requireRecords();
-        const claims = await this.jwtService.verifyPurposeToken<{ iid: string; kh: string }>(input?.acceptanceToken, ACCEPTANCE_TOKEN_TYPE);
+        const claims = await this.jwtService.verifyPurposeToken<{ iid: string; kh: string }>(acceptanceToken, ACCEPTANCE_TOKEN_TYPE);
         const invite = claims?.iid
             ? await this.invites.findOne({
                 where: { id: claims.iid },
@@ -338,9 +356,18 @@ export class InviteService {
             this.refuse(ERROR_CODES.INVITE_INVALID);
         }
         this.assertOpen(invite!);
+        const user = await this.accountOf(invite!);
+        await this.assertNotSquatted(invite!, user);
+        return { invite: invite!, user };
+    }
 
-        const existing = await this.accountOf(invite!);
-        await this.assertNotSquatted(invite!, existing);
+    /**
+     * Spend an invite and prepare its account (create, verify the address,
+     * password, roles, membership) without signing in. {@link acceptInvite} and
+     * the passkey registration that accepts an invite both end here.
+     */
+    async redeemAcceptance(input: { acceptanceToken: string; password?: string }): Promise<{ user: NestAuthUser; invite: NestAuthInvite; isNewUser: boolean }> {
+        const { invite, user: existing } = await this.resolveAcceptance(input?.acceptanceToken);
         const needsPassword = await this.needsPassword(existing);
         const password = typeof input.password === 'string' && input.password ? input.password : undefined;
         if (needsPassword && !password) {
@@ -411,7 +438,7 @@ export class InviteService {
             new InviteAcceptedEvent({ invite: this.withoutKey(invite!), user, isNewUser, tenantId: invite!.tenantId ?? undefined }),
         );
 
-        return this.authService.signInAcceptedInvite(user, invite!.tenantId ?? null);
+        return { user, invite: invite!, isNewUser };
     }
 
     // ── Internals ────────────────────────────────────────────────────────────

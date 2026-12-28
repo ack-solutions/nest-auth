@@ -2293,6 +2293,309 @@
         ]
       }
     },
+    "/auth/passkey/register/options": {
+      "post": {
+        "description": "For the signed-in user, or — with `acceptanceToken` — for the member accepting an invite (`invite.acceptWith: 'passkey'`). Returns WebAuthn creation options and a one-time `challengeId`.",
+        "operationId": "PasskeyController_registerOptions",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthPasskeyRegisterOptionsRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthPasskeyOptionsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start registering a passkey",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
+    "/auth/passkey/register/verify": {
+      "post": {
+        "description": "Checks the browser result against the challenge, the origin and the relying-party id. Signed in: returns the new passkey. With `acceptanceToken`: accepts the invite and signs the member in (same response as login).",
+        "operationId": "PasskeyController_registerVerify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthPasskeyRegisterVerifyRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in: the new passkey. With an invite: a login response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthPasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Finish registering a passkey",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
+    "/auth/passkey/login/options": {
+      "post": {
+        "description": "Returns WebAuthn request options and a one-time `challengeId`. Takes no identifier and answers the same for everyone: the passkey itself says who is signing in.",
+        "operationId": "PasskeyController_loginOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthPasskeyOptionsResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start a passkey sign-in",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
+    "/auth/passkey/login/verify": {
+      "post": {
+        "description": "Same response as POST /auth/login. `401 PASSKEY_VERIFICATION_FAILED` for an unknown passkey, a bad signature, a wrong origin or a signature counter that went back.",
+        "operationId": "PasskeyController_loginVerify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthPasskeyLoginVerifyRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthWithTokensResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Finish a passkey sign-in",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
+    "/auth/passkeys": {
+      "get": {
+        "operationId": "PasskeyController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NestAuthPasskeyDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List the signed-in user's passkeys",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
+    "/auth/passkeys/{id}": {
+      "patch": {
+        "operationId": "PasskeyController_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthPasskeyUpdateRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthPasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Rename a passkey",
+        "tags": [
+          "Passkeys"
+        ]
+      },
+      "delete": {
+        "description": "Ends the sessions created with it. `400 PASSKEY_LAST_SIGN_IN_METHOD` when it is the only way to sign in to the account.",
+        "operationId": "PasskeyController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthPasskeyRemovedResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, expired or already used challenge, or a passkey that could not be verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Remove a passkey",
+        "tags": [
+          "Passkeys"
+        ]
+      }
+    },
     "/auth/admin/signup": {
       "post": {
         "operationId": "AdminAuthController_signup",
@@ -6877,6 +7180,147 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "NestAuthPasskeyRegisterOptionsRequestDto": {
+        "type": "object",
+        "properties": {
+          "acceptanceToken": {
+            "type": "string",
+            "description": "Register while accepting an invite (`invite.acceptWith: 'passkey'`) instead of with a session: the `acceptanceToken` from POST /auth/invite/check."
+          }
+        }
+      },
+      "NestAuthPasskeyOptionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "Send back with the browser result."
+          },
+          "options": {
+            "type": "object",
+            "description": "Pass to `navigator.credentials.create` / `.get` (WebAuthn options JSON)."
+          }
+        },
+        "required": [
+          "challengeId",
+          "options"
+        ]
+      },
+      "NestAuthPasskeyRegisterVerifyRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The `challengeId` from the options call."
+          },
+          "response": {
+            "type": "object",
+            "description": "The browser's `RegistrationResponseJSON` (from `navigator.credentials.create`)."
+          },
+          "label": {
+            "type": "string",
+            "description": "A name for this passkey, e.g. \"MacBook\"."
+          },
+          "acceptanceToken": {
+            "type": "string",
+            "description": "The same `acceptanceToken` sent to the options call, when accepting an invite."
+          }
+        },
+        "required": [
+          "challengeId",
+          "response"
+        ]
+      },
+      "NestAuthPasskeyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceType": {
+            "type": "string",
+            "nullable": true,
+            "description": "`singleDevice` or `multiDevice`."
+          },
+          "backedUp": {
+            "type": "boolean"
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "backedUp",
+          "transports",
+          "createdAt"
+        ]
+      },
+      "NestAuthPasskeyLoginVerifyRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "The `challengeId` from the options call."
+          },
+          "response": {
+            "type": "object",
+            "description": "The browser's `AuthenticationResponseJSON` (from `navigator.credentials.get`)."
+          },
+          "tenantId": {
+            "type": "string",
+            "description": "The tenant to sign in to, when the account is in more than one."
+          }
+        },
+        "required": [
+          "challengeId",
+          "response"
+        ]
+      },
+      "NestAuthPasskeyUpdateRequestDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The new name for this passkey."
+          }
+        },
+        "required": [
+          "label"
+        ]
+      },
+      "NestAuthPasskeyRemovedResponseDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "revokedSessions": {
+            "type": "number",
+            "description": "Sessions created with this passkey that were ended."
+          }
+        },
+        "required": [
+          "message",
+          "revokedSessions"
         ]
       },
       "AdminSignupDto": {

@@ -1,0 +1,144 @@
+---
+title: Passkeys
+description: Sign in with a fingerprint, face or security key (WebAuthn / FIDO2) — no password, and nothing to phish.
+---
+
+*Since 2.21.0.* A passkey is a key pair made on the user's device. The server stores only the public key; signing in is a signature the device makes after it checks the user (fingerprint, face or PIN). There is no secret to leak or to type into a fake site: a passkey only answers the site it was made for.
+
+## Turn it on
+
+```bash
+npm i @simplewebauthn/server@13
+```
+
+```ts
+NestAuthModule.forRoot({
+  passkey: {
+    enabled: true,
+    rpId: 'example.com',                    // your domain, no scheme or port ('localhost' in development)
+    origins: ['https://app.example.com'],   // every origin the app is served from
+    rpName: 'Example',                      // shown by the browser (default: appName)
+    userVerification: 'required',           // default
+  },
+});
+```
+
+Add the `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables with a migration if you don't use `synchronize`. The app refuses to start when `rpId` or `origins` is missing or malformed, or the package isn't installed.
+
+> **Choose `rpId` once.** Passkeys are bound to it. Changing it later orphans every passkey your users registered. Use the registrable domain (`example.com`), so passkeys work on all its subdomains.
+
+## Sign in
+
+```ts
+// @ackplus/nest-auth-client
+if (client.passkey.isSupported()) {
+  await client.passkey.login();   // shows the browser prompt; the user is signed in
+}
+```
+
+```tsx
+// @ackplus/nest-auth-react
+const { isSupported, login } = usePasskey();
+```
+
+No email is asked for. The passkey itself says who the user is (a *discoverable* credential), so the sign-in options are the same for every visitor and reveal nothing about which accounts exist.
+
+## Add a passkey to an account
+
+```ts
+await client.passkey.register({ label: 'MacBook' }); // the user is signed in
+const passkeys = await client.passkey.list();
+await client.passkey.rename(id, 'Work laptop');
+await client.passkey.remove(id);
+```
+
+- Removing a passkey ends the sessions that were created with it (`revokeSessionsOnRemove`, default `true`).
+- The last way to sign in can't be removed: `400 PASSKEY_LAST_SIGN_IN_METHOD` unless the account has another passkey, a password, a social account, or one-time-code login is on.
+
+## A panel with no passwords at all
+
+Combine passkeys with [invite records](/docs/recipes/inviting-members): the invite is the only door in, and it is accepted by registering a passkey.
+
+```ts
+registration: { enabled: false },
+passkey: { enabled: true, rpId: 'example.com', origins: ['https://admin.example.com'] },
+invite: { enabled: true, keyFormat: 'code', acceptWith: 'passkey', createUserOnAccept: true },
+```
+
+```ts
+const invite = await client.checkInvite({ email, key });
+await client.passkey.register({ acceptanceToken: invite.acceptanceToken, label: 'Work laptop' });
+// the account now exists, has one passkey and no password, and the member is signed in
+```
+
+With `acceptWith: 'passkey'`, `POST /auth/invite/accept` is closed: registering a passkey is the only way to finish the invite. A failed prompt leaves the invite open. An account without a password answers `400 PASSWORD_NOT_SET` on `change-password`.
+
+## Passkeys and MFA
+
+With `userVerification: 'required'` (the default) the device checks the user on every sign-in, so a passkey is two factors in one (the device, plus the fingerprint / face / PIN) and no further MFA challenge follows. With `'preferred'` or `'discouraged'`, a sign-in where the device did not check the user still gets the account's MFA challenge.
+
+## How it works
+
+Each ceremony is two calls. The server makes a one-time challenge; the browser has the authenticator answer it; the server checks the answer.
+
+| Route | Auth | |
+| --- | --- | --- |
+| `POST /auth/passkey/login/options` | public | `{ challengeId, options }` |
+| `POST /auth/passkey/login/verify` | public | `{ challengeId, response, tenantId? }` → same response as login |
+| `POST /auth/passkey/register/options` | session, or `{ acceptanceToken }` | `{ challengeId, options }` |
+| `POST /auth/passkey/register/verify` | session, or `{ acceptanceToken }` | `{ challengeId, response, label? }` → the passkey, or a login response with an invite |
+| `GET /auth/passkeys` | session | the user's passkeys |
+| `PATCH /auth/passkeys/:id` | session | `{ label }` |
+| `DELETE /auth/passkeys/:id` | session | `{ revokedSessions }` |
+
+What the server checks on every answer:
+
+- **The challenge** is a database row. It is deleted when answered, so it works once; it expires after 5 minutes (`challengeTtl`); and it only answers the ceremony and the user (or invite) it was made for.
+- **The origin and the relying party** must be yours. An answer produced on another site is refused.
+- **The signature** must verify against the stored public key.
+- **The signature counter** must not go back. A counter that does means a copy of the key is in use, and the sign-in is refused. (Synced passkeys always report 0, which is fine.)
+
+An unknown passkey, a bad signature, a wrong origin and a counter that went back all answer the same `401 PASSKEY_VERIFICATION_FAILED`.
+
+## Without `navigator.credentials` (React Native, Flutter)
+
+`client.passkey.login({ get })` and `client.passkey.register({ create })` take your own function: it receives the options JSON and returns the response JSON, which is what the native passkey libraries speak.
+
+```ts
+import { Passkey } from 'react-native-passkey';
+await client.passkey.login({ get: (options) => Passkey.get(options) });
+```
+
+Flutter: `client.passkeyLoginOptions()` → your passkey plugin → `client.passkeyLoginVerify(challengeId:, response:)`; the same pair for `passkeyRegister…`, plus `listPasskeys()` and `removePasskey(id)`.
+
+Native apps also need the platform's domain association (Apple `apple-app-site-association` with `webcredentials`, Android `assetlinks.json`) for your `rpId`, and each app's origin in `passkey.origins` (`android:apk-key-hash:…` on Android).
+
+## Errors, events, audit
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `PASSKEY_NOT_ENABLED` | 400 | `passkey.enabled` is off |
+| `PASSKEY_CHALLENGE_INVALID` | 400 | Unknown, used, expired, or made for something else. Start again. |
+| `PASSKEY_VERIFICATION_FAILED` | 401 / 400 | The answer could not be verified (401 at sign-in, 400 at registration) |
+| `PASSKEY_NOT_FOUND` | 404 | No passkey with this id on the account |
+| `PASSKEY_LAST_SIGN_IN_METHOD` | 400 | It is the only way to sign in |
+
+| Event | Audit kind (`audit.onEvent`) |
+| --- | --- |
+| `PASSKEY_REGISTERED` `{ user, passkeyId, label }` | `passkey_registered` |
+| `PASSKEY_REMOVED` `{ user, passkeyId, label, revokedSessions }` | `passkey_removed` |
+| `LOGGED_IN` (provider `passkey`) | `login` |
+| `LOGIN_FAILED` (provider `passkey`) | `login_failed` |
+
+Rate-limit buckets (with `security.rateLimit`): `passkeyOptions` and `passkeyVerify`, 10 per minute each.
+
+## Not included yet
+
+- Sign-in for passkeys that aren't discoverable (older security keys without resident keys). Registration asks for a discoverable credential.
+- Managing a user's passkeys from the admin console.
+
+## Related
+
+- [Inviting members](/docs/recipes/inviting-members)
+- [MFA](/docs/concepts/mfa)
+- [Compliance](/docs/production/compliance)

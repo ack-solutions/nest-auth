@@ -55,6 +55,50 @@ class VerificationState {
   }
 }
 
+/// WebAuthn options from the server, for the platform passkey prompt.
+class PasskeyOptions {
+  /// Send back with the prompt's result.
+  final String challengeId;
+
+  /// WebAuthn creation / request options JSON.
+  final Map<String, dynamic> options;
+
+  const PasskeyOptions({required this.challengeId, required this.options});
+
+  factory PasskeyOptions.fromJson(Map<String, dynamic> json) => PasskeyOptions(
+        challengeId: json['challengeId']?.toString() ?? '',
+        options: (json['options'] as Map?)?.cast<String, dynamic>() ?? const {},
+      );
+}
+
+/// A registered passkey.
+class Passkey {
+  final String id;
+  final String? label;
+  final String? deviceType;
+  final bool backedUp;
+  final DateTime? createdAt;
+  final DateTime? lastUsedAt;
+
+  const Passkey({
+    required this.id,
+    this.label,
+    this.deviceType,
+    this.backedUp = false,
+    this.createdAt,
+    this.lastUsedAt,
+  });
+
+  factory Passkey.fromJson(Map<String, dynamic> json) => Passkey(
+        id: json['id']?.toString() ?? '',
+        label: json['label'] as String?,
+        deviceType: json['deviceType'] as String?,
+        backedUp: json['backedUp'] == true,
+        createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+        lastUsedAt: DateTime.tryParse(json['lastUsedAt']?.toString() ?? ''),
+      );
+}
+
 /// The answer to `NestAuthClient.checkInvite`: the invite is valid, and this
 /// is what accepting it needs.
 class InviteCheck {

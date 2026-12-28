@@ -35,7 +35,7 @@ Meeting ASVS L2 + NIST AAL2 satisfies the *technical authentication-control* por
 | **MFA** — TOTP, Email OTP, SMS OTP, recovery codes, trusted devices | ✅ | V2.8 | §4.2.1 (AAL2) |
 | Replay-resistant authenticators (TOTP, single-use OTP) | ✅ | V2.8.1 | §5.2.8 |
 | Passwordless / magic link / OTP login | ✅ | V2.x | — |
-| FIDO2 / WebAuthn passkeys | 🗺️ | V2.2 | §5.1.7 (AAL3-capable) |
+| FIDO2 / WebAuthn [passkeys](/docs/authentication/passkeys) (`passkey.enabled`, since 2.21.0) | ✅ | V2.2 | §5.1.7 (AAL3-capable) |
 | OAuth 2.0 / OIDC social login (Google, GitHub, Apple, Facebook, custom) | ✅ | — | Federation |
 | Account-enumeration resistance (login & password-reset return generic responses) | ✅ | V2.5.3 | §5.2.2 |
 | **Rate-limiting / throttling** of auth attempts | 🗺️ | V2.2.1 | §5.2.2 |

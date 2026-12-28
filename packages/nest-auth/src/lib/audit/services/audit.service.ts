@@ -12,6 +12,7 @@ import { User2faDisabledEvent } from '../../auth/events/user-2fa-disabled.event'
 import { IAuthAuditEvent } from '../../core/interfaces/auth-module-options.interface';
 import { UserInvitedEvent } from '../../auth/events/user-invited.event';
 import { InviteAcceptedEvent, InviteLockedEvent, InviteRevokedEvent } from '../../auth/events/invite.events';
+import { PasskeyRegisteredEvent, PasskeyRemovedEvent } from '../../auth/events/passkey.events';
 
 @Injectable()
 export class AuditService {
@@ -69,6 +70,28 @@ export class AuditService {
                 tenantId: event.payload.tenantId,
             },
             timestamp: event.payload.at,
+        });
+    }
+
+    @OnEvent(NestAuthEvents.PASSKEY_REGISTERED)
+    async handlePasskeyRegistered(event: PasskeyRegisteredEvent) {
+        await this.emitAuditEvent({
+            type: 'passkey_registered',
+            userId: event.payload.user?.id,
+            success: true,
+            metadata: { passkeyId: event.payload.passkeyId, label: event.payload.label ?? undefined },
+            timestamp: new Date(),
+        });
+    }
+
+    @OnEvent(NestAuthEvents.PASSKEY_REMOVED)
+    async handlePasskeyRemoved(event: PasskeyRemovedEvent) {
+        await this.emitAuditEvent({
+            type: 'passkey_removed',
+            userId: event.payload.user?.id,
+            success: true,
+            metadata: { passkeyId: event.payload.passkeyId, label: event.payload.label ?? undefined, revokedSessions: event.payload.revokedSessions },
+            timestamp: new Date(),
         });
     }
 

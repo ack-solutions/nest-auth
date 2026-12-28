@@ -1,0 +1,12 @@
+{
+  "title": "Passkeys",
+  "pages": [
+    "get-auth-passkeys",
+    "post-auth-passkey-login-options",
+    "post-auth-passkey-login-verify",
+    "post-auth-passkey-register-options",
+    "post-auth-passkey-register-verify",
+    "patch-auth-passkeys-id",
+    "delete-auth-passkeys-id"
+  ]
+}

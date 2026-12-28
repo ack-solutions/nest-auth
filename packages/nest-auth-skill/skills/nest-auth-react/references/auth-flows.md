@@ -118,6 +118,20 @@ export function usePasswordReset() {
 
 The request step answers the same way whether or not the account exists; keep the UI message neutral. An invited user sets their first password with the same `resetPassword({ token, newPassword })`, using the token from the invitation link.
 
+Passkeys (backend `passkey.enabled`):
+
+```tsx
+import { usePasskey } from '@ackplus/nest-auth-react';
+
+export function PasskeyButton() {
+  const { isSupported, login } = usePasskey();
+  if (!isSupported) return null;
+  return <button onClick={() => void login()}>Sign in with a passkey</button>;
+}
+```
+
+`usePasskey()` also has `register({ label })`, `acceptInvite({ acceptanceToken })` (backend `invite.acceptWith: 'passkey'`), `list`, `rename` and `remove`.
+
 When the backend uses invite records (`invite.enabled`), the invitation carries a key instead, and accepting signs the member in:
 
 ```tsx
