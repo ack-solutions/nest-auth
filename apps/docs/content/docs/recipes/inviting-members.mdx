@@ -106,14 +106,14 @@ React: `useNestAuth()` has `checkInvite` and `acceptInvite`. Flutter: `client.ch
 | `INVITE_USED` | 400 | Already accepted. |
 | `INVITE_REVOKED` | 400 | Withdrawn, or replaced by a newer invite. |
 | `INVITE_LOCKED` | 403 | Too many wrong keys. An admin must send it again. |
-| `INVITE_ACCOUNT_UNVERIFIED` | 400 | The address already has an account with a password, and the address was never verified. See below. |
+| `INVITE_ACCOUNT_UNVERIFIED` | 400 | The address already has an account someone can sign in to, and the address was never verified. See below. |
 
 Only a caller with the **right key** learns that an invite is expired, used, revoked or locked. A wrong key always answers `INVITE_INVALID`, so the routes don't tell a stranger whether an address has an invite. Each wrong key counts against the open invites of that address; at `maxAttempts` they lock and `INVITE_LOCKED` is emitted.
 
 **An account that already exists.** The invite is for whoever holds the invited address now. If that address already has an account:
 
 - verified address: the invite adds the roles and signs the member in. Their password is kept.
-- unverified address **with a password**: refused with `INVITE_ACCOUNT_UNVERIFIED`. Someone else may have signed up with the invitee's email, and the invite must not give that account roles while the stranger's password still works. The owner resets the password (forgot password), verifies the address, then accepts.
+- unverified address on an account that **can already be signed in to** (it has a password, a social login or a passkey): refused with `INVITE_ACCOUNT_UNVERIFIED`. Someone else may have registered with the invitee's email, and the invite must not give that account roles while the stranger can still sign in. The owner signs in and verifies the address (or resets the password first), then accepts. An account that an earlier invite created, with no way to sign in yet, is accepted normally.
 
 **One address per invite.** An invite record takes an email **or** a phone, not both: the key is sent to that address, and it alone decides which account the invite is for.
 
@@ -129,7 +129,11 @@ In your own code: `inviteService.listInvites({ tenantId })`, `resendInvite(id, {
 
 ### Roles need their own permission
 
-`roleIds` on `POST /auth/invite` needs the **`users.invite.roles`** permission as well as `users.invite`. Without it, someone who may only invite could hand out an admin role. A role of another tenant is refused, and roles can only be granted in the tenant the caller is signed in to (a body `tenantId` naming another tenant answers `403 ACCESS_DENIED`). `InviteService.createInvite()` has no such check: when you call it from your own code, decide there which roles the inviter may grant.
+`roleIds` on `POST /auth/invite` needs the **`users.invite.roles`** permission as well as `users.invite`. Without it, someone who may only invite could hand out an admin role. A role of another tenant is refused.
+
+### One tenant per caller
+
+`POST /auth/invite` invites into the tenant the caller is signed in to. A body `tenantId` naming another tenant answers `403 ACCESS_DENIED`, with or without roles: the `users.invite` permission was checked in the caller's own tenant. A platform session may name any tenant. To invite across tenants from your own code, call `InviteService.createInvite({ tenantId })` after your own check. `InviteService.createInvite()` has no such check: when you call it from your own code, decide there which roles the inviter may grant.
 
 ### A closed panel
 

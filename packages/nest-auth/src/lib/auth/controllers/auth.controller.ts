@@ -143,17 +143,24 @@ export class AuthController {
         const invitedBy = await RequestContext.currentUserId();
         // Granting roles through an invite is its own permission: `users.invite`
         // alone must not let someone hand out an admin role.
+        // `users.invite` was checked in the caller's own tenant, so that is the
+        // only tenant this route invites into. A body `tenantId` naming another
+        // tenant is refused: it would create a membership (and, with invite
+        // records, a session) in a tenant the caller has no say in. A platform
+        // session may name any tenant; other cross-tenant invites go through
+        // `InviteService` from your own code.
+        const sessionTenantId = RequestContext.currentTenantId();
+        const isPlatformSession = RequestContext.currentSession()?.data?.isPlatformAccess === true;
+        if (input.tenantId && input.tenantId !== sessionTenantId && !isPlatformSession) {
+            throw new ForbiddenException({
+                message: 'You can only invite into the tenant you are signed in to.',
+                code: ERROR_CODES.ACCESS_DENIED,
+            });
+        }
+        if (!isPlatformSession) {
+            input.tenantId = sessionTenantId ?? input.tenantId;
+        }
         if (input.roleIds?.length) {
-            // Roles are granted where the caller holds the permission: their own
-            // tenant. A body `tenantId` naming another tenant is refused.
-            const sessionTenantId = RequestContext.currentTenantId();
-            if (input.tenantId && input.tenantId !== sessionTenantId) {
-                throw new ForbiddenException({
-                    message: 'Roles can only be granted in the tenant you are signed in to.',
-                    code: ERROR_CODES.ACCESS_DENIED,
-                });
-            }
-            input.tenantId = sessionTenantId ?? undefined;
             const held: string[] = RequestContext.currentSession()?.data?.permissions ?? [];
             if (!held.includes('users.invite.roles')) {
                 throw new ForbiddenException({

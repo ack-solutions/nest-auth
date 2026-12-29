@@ -199,7 +199,7 @@ export async function recoverPasskeyAccess(app: INestApplicationContext, email: 
   await app.get(SessionManagerService).revokeAllUserSessions(user.id);
 
   // 2. A new invite for the same address. No roleIds: the roles stay as they are.
-  await app.get(InviteService).createInvite({ email });
+  await app.get(InviteService).createInvite({ email });                // { email, tenantId } in ISOLATED mode
   // USER_INVITED now carries the one-time key: your listener emails it to the admin.
 }
 ```
@@ -208,10 +208,10 @@ The admin then does what a new member does: enters the email and the key, and re
 
 What keeps this safe:
 
-- It starts on the server. There is no public route that begins a recovery.
+- The recovery factor is the account's own mailbox: the key is only ever sent there. It is never in an HTTP response, a list, a log or an audit event. Someone holding the `users.invite` permission can also send such an invite from the API, but never sees the key, so they cannot take the account over; keep that permission to people you trust all the same.
 - The key is single use, expires (48 hours by default), locks after 5 wrong tries, and goes only to the account's own address.
 - Step 1 matters: without it, a stolen device's passkey would keep working beside the new one.
-- If the account has MFA turned on, the invite cannot add a passkey (`403 MFA_REQUIRED`). A passkey-only app normally has no separate MFA, since the passkey is both factors.
+- If the account has MFA turned on, or the app sets `mfa.required`, the invite cannot add a passkey to an existing account (`403 MFA_REQUIRED`). A passkey-only app needs neither: the passkey is both factors. Leave `mfa.required` off there, or this recovery cannot work.
 
 ## Passkeys and MFA
 
@@ -260,7 +260,8 @@ Checklist:
 4. **Run the migration** for `nest_auth_passkeys` and `nest_auth_passkey_challenges`.
 5. **Keep a second way in.** Let users add more than one passkey (a laptop and a phone), or keep a password / one-time-code login. For a passkey-only app, see [Recovery: every passkey is lost](#recovery-every-passkey-is-lost).
 6. **Turn on rate limiting** (`security.rateLimit`): the passkey routes use the `passkeyOptions` and `passkeyVerify` buckets.
-7. **Listen to `LOGIN_FAILED`** with provider `passkey` (audit kind `login_failed`): a signature counter that went back is recorded there.
+7. **Tell the user when a passkey is added.** Listen to `PASSKEY_REGISTERED` and email the account: a passkey added from a stolen session keeps working after a password reset, so the owner should hear about it and be able to remove it.
+8. **Listen to `LOGIN_FAILED`** with provider `passkey` (audit kind `login_failed`): a signature counter that went back is recorded there.
 
 Configure it from the environment, as the example app does:
 

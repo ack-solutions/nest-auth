@@ -148,7 +148,11 @@ function buildTenantConfig() {
       // relying-party id, and the origins are the example front ends. In
       // production set PASSKEY_RP_ID to your domain and PASSKEY_ORIGINS to the
       // exact origins the app is served from.
-      ...(process.env.NODE_ENV === 'test' || process.env.PASSKEY_ENABLED === 'false'
+      // In production they are on only when PASSKEY_RP_ID is set: the localhost
+      // defaults below are for development and must never ship.
+      ...(process.env.NODE_ENV === 'test' ||
+      process.env.PASSKEY_ENABLED === 'false' ||
+      (process.env.NODE_ENV === 'production' && !process.env.PASSKEY_RP_ID)
         ? {}
         : {
             passkey: {

@@ -20,10 +20,11 @@ A feature release. **No code change is required, and nothing changes until you t
 
 **Database.** Three new tables. They are in `NestAuthEntities`, so `synchronize: true` creates them. With migrations, generate one (`typeorm migration:generate`) before you enable the option; until then the tables are never read, so an app that enables neither feature needs no migration to upgrade.
 
-One behaviour change, whether or not you enable anything:
+Two behaviour changes, whether or not you enable anything:
 
 | What changes | Before | After |
 | --- | --- | --- |
+| `POST /auth/invite` with a body `tenantId` that isn't the caller's own tenant | invited into that tenant | `403 ACCESS_DENIED` (security fix). A platform session may still name any tenant; from your own code use `InviteService`. |
 | `POST /auth/change-password` on an account that has **no** password (social or one-time-code sign-in only) | `400 CURRENT_PASSWORD_INCORRECT` | `400 PASSWORD_NOT_SET` |
 
 If your UI matches on that code to show "wrong password", add `PASSWORD_NOT_SET` and tell the user to use "forgot password" to set one.

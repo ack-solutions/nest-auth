@@ -46,6 +46,14 @@ Also: a raced duplicate registration answers `PASSKEY_VERIFICATION_FAILED` inste
 - Admin console: listing and removing a user's passkeys.
 - (Done by hand, 2026-12-29: Chrome and Safari on macOS with a real Touch ID prompt, reported working by the maintainer.) Chrome is covered by `apps/example-react/e2e/passkeys.e2e.mjs` (headless Chrome with its virtual authenticator, 26 checks).
 
+## Final pre-release security review (whole branch)
+
+- **Invite, pre-registered account (incomplete earlier fix):** the check only looked for a password. A stranger's account made through a social login (or holding a passkey) on the invited, unverified address still received the roles. Now any sign-in credential counts.
+- **Invite, other tenant without roles:** the tenant was forced only when `roleIds` were sent. `POST /auth/invite` now always invites into the caller's tenant (platform sessions excepted).
+- **Passkey session on an MFA account:** sign-in answered `isRequiresMfa: false` but the session was still MFA-pending for the guard. A user-verified passkey now marks the session MFA-complete.
+- **Passkey sign-in naming a tenant the account isn't in:** a 500; now the generic 401.
+- **Example backend:** passkeys with `localhost` defaults no longer turn on in production unless `PASSKEY_RP_ID` is set.
+
 ## Follow-up: examples, browser test, production checks
 
 - Example apps: passkeys on for `localhost` in `example-nest` (env `PASSKEY_*`); sign-in button and a Passkeys tab in `example-react`; sign-in button in `example-next`.

@@ -764,7 +764,9 @@ export class AuthService {
         const input = { providerName: 'passkey', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto;
         return this.completeLogin({
             input, provider, user, tenantId, isPlatformAccess: false, allowAutoJoin: false,
-            sessionData: { passkeyId: opts.passkeyId },
+            // A passkey the device verified is both factors: the session is
+            // MFA-complete, so the guard doesn't hold it as MFA-pending.
+            sessionData: { passkeyId: opts.passkeyId, ...(opts.userVerified ? { isMfaVerified: true } : {}) },
         });
     }
 

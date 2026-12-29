@@ -312,6 +312,12 @@ export class PasskeyService implements OnModuleInit {
 
         await this.passkeys.update({ id: passkey.id }, { counter: next, lastUsedAt: new Date(), backedUp: info.credentialBackedUp === true });
 
+        // A named tenant must be one the account is an active member of.
+        if (input.tenantId) {
+            const member = (await this.accesses.find({ where: { userId: user.id!, tenantId: input.tenantId }, select: ['id', 'status'] }))
+                .some((r) => !r.status || String(r.status).toLowerCase() === 'active');
+            if (!member) return fail('not a member of the requested tenant');
+        }
         const tenantId = input.tenantId ?? (await this.onlyTenantOf(user.id!));
         return this.authService.signInWithPasskey(user, tenantId, { userVerified: info.userVerified === true, passkeyId: passkey.id });
     }

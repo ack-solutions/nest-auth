@@ -256,6 +256,12 @@ describe('passkeys — register, sign in, manage', () => {
         const byPasskey = await login(h, auth);
         expect(byPasskey.body.isRequiresMfa).toBe(false);
         expect((await get(h, '/auth/me', tokenOf(byPasskey.body))).status).toBe(200);
+        // ...and the session really is complete: a route that needs full sign-in accepts it.
+        expect((await get(h, '/auth/passkeys', tokenOf(byPasskey.body))).status).toBe(200);
+        // A tenant the account is not in is refused like any other bad sign-in, never a 500.
+        const o = await post(h, '/auth/passkey/login/options');
+        const elsewhere = await post(h, '/auth/passkey/login/verify', { challengeId: o.body.challengeId, response: auth.get(o.body.options), tenantId: '11111111-1111-4111-8111-111111111111' });
+        expect(elsewhere.status).toBe(401);
     });
 
     it('a session that has not passed MFA cannot add a passkey (it would skip MFA from then on)', async () => {

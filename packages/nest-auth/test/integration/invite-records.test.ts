@@ -14,6 +14,8 @@ import { attachEventCapture, type EventCapture } from '../helpers/event-capture'
 import { InviteService, RoleService, UserService, NestAuthEvents } from '../../src';
 import { NestAuthInvite } from '../../src/lib/auth/entities/invite.entity';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
+import { NestAuthIdentity } from '../../src/lib/user/entities/identity.entity';
+import { NestAuthPasskey } from '../../src/lib/auth/entities/passkey.entity';
 import { PermissionService } from '../../src/lib/permission/services/permission.service';
 
 const PW = 'Invite!Pass1';
@@ -242,6 +244,29 @@ describe('invite records — link token, accept with a password (defaults)', () 
         expect((await post(h, '/auth/invite/check', { email: 'squat@test.local', key })).status).toBe(200);
     });
 
+    it('a pre-registered account with a social login or a passkey (no password) is refused the same way', async () => {
+        const ds = h.get(DataSource);
+        // A stranger's account on the invitee's address, created by a social
+        // provider that passed on an unverified email. No password.
+        const social = await h.get(UserService).createUser({ email: 'social-squat@test.local', isActive: true } as any);
+        await ds.getRepository(NestAuthIdentity).save(ds.getRepository(NestAuthIdentity).create({ provider: 'github', providerId: 'gh-stranger-1', user: { id: social.id } } as any));
+        const role = await h.get(RoleService).createRole('social-squat-role', null, null, false, ['posts.write']);
+        await invites.inviteUser({ email: 'social-squat@test.local', roleIds: [role.id] });
+        const socialCheck = await post(h, '/auth/invite/check', { email: 'social-squat@test.local', key: invited(events).key! });
+        expect(socialCheck.body.code).toBe('INVITE_ACCOUNT_UNVERIFIED');
+        expect(await (await social.getUserAccess(null, true))!.getRoles(null)).toHaveLength(0);
+
+        // The same with a passkey instead of a social account.
+        const keyed = await h.get(UserService).createUser({ email: 'passkey-squat@test.local', isActive: true } as any);
+        await ds.getRepository(NestAuthPasskey).save(ds.getRepository(NestAuthPasskey).create({ userId: keyed.id, credentialId: 'stranger-credential', publicKey: 'AA', counter: 0 } as any));
+        await invites.inviteUser({ email: 'passkey-squat@test.local' });
+        expect((await post(h, '/auth/invite/check', { email: 'passkey-squat@test.local', key: invited(events).key! })).body.code).toBe('INVITE_ACCOUNT_UNVERIFIED');
+
+        // An account an invite itself created (no credential at all) is fine.
+        await invites.inviteUser({ email: 'fresh-invitee@test.local' });
+        expect((await post(h, '/auth/invite/check', { email: 'fresh-invitee@test.local', key: invited(events).key! })).status).toBe(200);
+    });
+
     it('an invite is for one address: email and phone together are refused', async () => {
         await post(h, '/auth/signup', { phone: '+15550009999', email: 'victim@test.local', password: PW });
         await expect(invites.inviteUser({ email: 'attacker@test.local', phone: '+15550009999' }))
@@ -304,6 +329,12 @@ describe('invite records — link token, accept with a password (defaults)', () 
         const elsewhere = await post(h, '/auth/invite', { email: 'other-tenant@test.local', tenantId: '11111111-1111-4111-8111-111111111111', roleIds: [admin.id] }, adminToken);
         expect(elsewhere.status).toBe(403);
         expect(elsewhere.body.code).toBe('ACCESS_DENIED');
+
+        // ...and so is inviting into another tenant without roles: it would still make a membership there.
+        const noRoles = await post(h, '/auth/invite', { email: 'other-tenant-2@test.local', tenantId: '11111111-1111-4111-8111-111111111111' }, inviterToken);
+        expect(noRoles.status).toBe(403);
+        expect(noRoles.body.code).toBe('ACCESS_DENIED');
+        expect(await invitesRepo(h).findOne({ where: { email: 'other-tenant-2@test.local' } })).toBeNull();
 
         const created = await post(h, '/auth/invite', { email: 'http@test.local', roleIds: [inviter.id] }, adminToken);
         expect(created.status, JSON.stringify(created.body)).toBe(201);

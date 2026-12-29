@@ -12,6 +12,8 @@ import { AuthConfigService } from '../../core/services/auth-config.service';
 import { NestAuthUser } from '../../user/entities/user.entity';
 import { NestAuthRole } from '../../role/entities/role.entity';
 import { NestAuthInvite, inviteStatusOf } from '../entities/invite.entity';
+import { NestAuthPasskey } from '../entities/passkey.entity';
+import { NestAuthIdentity } from '../../user/entities/identity.entity';
 import { NestAuthEvents, ERROR_CODES } from '../../auth.constants';
 import { UserInvitedEvent } from '../events/user-invited.event';
 import { InviteAcceptedEvent, InviteLockedEvent, InviteRevokedEvent } from '../events/invite.events';
@@ -81,6 +83,10 @@ export class InviteService {
         private readonly invites: Repository<NestAuthInvite>,
         @InjectRepository(NestAuthRole)
         private readonly roles: Repository<NestAuthRole>,
+        @InjectRepository(NestAuthIdentity)
+        private readonly identities: Repository<NestAuthIdentity>,
+        @InjectRepository(NestAuthPasskey)
+        private readonly passkeys: Repository<NestAuthPasskey>,
         @Inject(forwardRef(() => AuthService))
         private readonly authService: AuthService,
     ) { }
@@ -486,7 +492,7 @@ export class InviteService {
     }
 
     /**
-     * An account that already has a password but never verified the invited
+     * An account that can already be signed in to but never verified the invited
      * address may have been registered by someone else (public signup with the
      * invitee's email). The invite must not hand it roles or a verified mark
      * while that person's password still works: the owner takes the account
@@ -496,10 +502,16 @@ export class InviteService {
         if (!user) return;
         const verified = invite.email ? !!user.emailVerifiedAt : !!user.phoneVerifiedAt;
         if (verified) return;
+        // Any credential someone could already sign in with counts: a password,
+        // a social account (a provider may hand over an unverified email), or
+        // a passkey. An account with none of them was created by an invite.
         const row = await this.userService.getUserById(user.id!, { select: ['id', 'passwordHash'] });
-        if (row?.passwordHash) {
+        const identities = await this.identities.find({ where: { user: { id: user.id } } as any });
+        const hasSocial = identities.some((i) => !['email', 'phone'].includes(i.provider));
+        const hasPasskey = (await this.passkeys.count({ where: { userId: user.id! } })) > 0;
+        if (row?.passwordHash || hasSocial || hasPasskey) {
             throw new BadRequestException({
-                message: 'An account with this address already exists but the address was never verified. Reset its password and verify the address, then accept the invitation.',
+                message: 'An account with this address already exists but the address was never verified. Its owner signs in and verifies the address first, then accepts the invitation.',
                 code: ERROR_CODES.INVITE_ACCOUNT_UNVERIFIED,
             });
         }
