@@ -13,6 +13,7 @@ import { attachEventCapture, type EventCapture } from '../helpers/event-capture'
 import { VirtualAuthenticator } from '../helpers/virtual-authenticator';
 import { InviteService, RoleService, UserService, NestAuthEvents } from '../../src';
 import { AccessKeyService } from '../../src/lib/user/services/access-key.service';
+import { SessionManagerService } from '../../src/lib/session/services/session-manager.service';
 import { PasskeyService, passkeyConfigProblems } from '../../src/lib/auth/services/passkey.service';
 import { NestAuthPasskey, NestAuthPasskeyChallenge } from '../../src/lib/auth/entities/passkey.entity';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
@@ -392,6 +393,45 @@ describe('passkeys — a closed, passwordless panel (invite accepted with a pass
         expect(options.body.code).toBe('MFA_REQUIRED');
         const user = (await users.findOne({ where: { email: 'has-mfa@test.local' } })) as NestAuthUser;
         expect(await repo(h, NestAuthPasskey).count({ where: { userId: user.id } as any })).toBe(0);
+    });
+
+    it('recovery: an admin who lost every passkey registers a new one through a server-side invite — same account, same roles', async () => {
+        // An existing passkey-only admin with a role.
+        const role = await h.get(RoleService).createRole('owner', null, null, false, ['panel.use']);
+        await invites.createInvite({ email: 'owner@test.local', roleIds: [role.id] });
+        let check = await post(h, '/auth/invite/check', { email: 'owner@test.local', key: key() });
+        const lostDevice = device();
+        let options = await post(h, '/auth/passkey/register/options', { acceptanceToken: check.body.acceptanceToken });
+        const first = await post(h, '/auth/passkey/register/verify', { acceptanceToken: check.body.acceptanceToken, challengeId: options.body.challengeId, response: lostDevice.create(options.body.options) });
+        const oldSession = tokenOf(first.body)!;
+        const users = repo(h, NestAuthUser);
+        const before = (await users.findOne({ where: { email: 'owner@test.local' } })) as NestAuthUser;
+
+        // ── The server-side recovery script (what the docs show) ──
+        await repo(h, NestAuthPasskey).delete({ userId: before.id } as any);                  // the lost passkeys stop working
+        await h.get(SessionManagerService).revokeAllUserSessions(before.id!);                 // and so do their sessions
+        const recovery = await invites.createInvite({ email: 'owner@test.local' });           // no roleIds: roles are kept as they are
+        expect(recovery.isNewUser).toBe(false);
+        expect(recovery.user?.id).toBe(before.id);
+
+        expect((await login(h, lostDevice)).body.code).toBe('PASSKEY_VERIFICATION_FAILED');
+        expect((await get(h, '/auth/me', oldSession)).status).toBe(401);
+
+        // ── The admin, on the new device ──
+        check = await post(h, '/auth/invite/check', { email: 'owner@test.local', key: key() });
+        expect(check.status, JSON.stringify(check.body)).toBe(200);
+        const newDevice = device();
+        options = await post(h, '/auth/passkey/register/options', { acceptanceToken: check.body.acceptanceToken });
+        const again = await post(h, '/auth/passkey/register/verify', { acceptanceToken: check.body.acceptanceToken, challengeId: options.body.challengeId, response: newDevice.create(options.body.options), label: 'New laptop' });
+        expect(again.status, JSON.stringify(again.body)).toBe(200);
+
+        // Same account, no duplicate, roles and permissions intact, one passkey.
+        expect(await users.count({ where: { email: 'owner@test.local' } })).toBe(1);
+        const me = await get(h, '/auth/me', tokenOf(again.body));
+        expect(me.body.id).toBe(before.id);
+        expect(me.body.permissions).toContain('panel.use');
+        expect((await get(h, '/auth/passkeys', tokenOf(again.body))).body.map((p: any) => p.label)).toEqual(['New laptop']);
+        expect((await login(h, newDevice)).status).toBe(200);
     });
 
     it("an invite's registration challenge cannot be answered for another invite or by a signed-in user", async () => {
