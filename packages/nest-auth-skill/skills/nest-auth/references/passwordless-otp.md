@@ -101,5 +101,6 @@ export async function passkeyFlows(auth: AuthClient) {
 - Never write your own WebAuthn routes or challenge store: the package checks the challenge (single use, 5 minutes, bound to its ceremony and user), the origin, the relying party, the signature and the signature counter.
 - Refusals answer `PASSKEY_VERIFICATION_FAILED`; a stale challenge `PASSKEY_CHALLENGE_INVALID`; removing the only sign-in method `PASSKEY_LAST_SIGN_IN_METHOD`.
 - A panel with no passwords: `registration: { enabled: false }`, `invite: { enabled: true, acceptWith: 'passkey', createUserOnAccept: true }`, and the member finishes with `auth.passkey.register({ acceptanceToken })` after `checkInvite`.
+- Lost every passkey in a passkey-only app: on the server, delete the user's `NestAuthPasskey` rows, call `sessionManager.revokeAllUserSessions(userId)`, then `inviteService.createInvite({ email })` without `roleIds`. The invite binds to the existing account (no duplicate, roles kept) and the user registers a new passkey with it. Never add a public recovery route.
 - React Native / no `navigator.credentials`: pass `get` / `create` functions that take the options JSON and return the response JSON.
 - Events: `PASSKEY_REGISTERED`, `PASSKEY_REMOVED`. Sign-ins use `LOGGED_IN` / `LOGIN_FAILED` with provider `passkey`.

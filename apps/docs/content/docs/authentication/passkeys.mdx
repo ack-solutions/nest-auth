@@ -179,6 +179,40 @@ An invite for an address that already has an account **with MFA** can't be finis
 
 With `acceptWith: 'passkey'`, `POST /auth/invite/accept` is closed: registering a passkey is the only way to finish the invite. A failed prompt leaves the invite open. An account without a password answers `400 PASSWORD_NOT_SET` on `change-password`.
 
+### Recovery: every passkey is lost
+
+In a passkey-only app there is no "forgot password". When an admin loses every device, someone with server access gives them a new invite. An invite for an address that already has an account binds to **that account**: no second account is created, and its roles and permissions are untouched.
+
+Run this once on the server (a script, a REPL, or a one-off command in your app):
+
+```ts
+import type { INestApplicationContext } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { InviteService, NestAuthPasskey, SessionManagerService, UserService } from '@ackplus/nest-auth';
+
+export async function recoverPasskeyAccess(app: INestApplicationContext, email: string) {
+  const user = await app.get(UserService).getUserByEmail(email);       // pass the tenantId too in ISOLATED mode
+  if (!user) throw new Error(`No account for ${email}`);
+
+  // 1. The lost passkeys stop working, and so do their sessions.
+  await app.get(DataSource).getRepository(NestAuthPasskey).delete({ userId: user.id });
+  await app.get(SessionManagerService).revokeAllUserSessions(user.id);
+
+  // 2. A new invite for the same address. No roleIds: the roles stay as they are.
+  await app.get(InviteService).createInvite({ email });
+  // USER_INVITED now carries the one-time key: your listener emails it to the admin.
+}
+```
+
+The admin then does what a new member does: enters the email and the key, and registers a passkey on the new device (`client.checkInvite`, then `client.passkey.register({ acceptanceToken })`). They are signed in to their existing account with the same roles.
+
+What keeps this safe:
+
+- It starts on the server. There is no public route that begins a recovery.
+- The key is single use, expires (48 hours by default), locks after 5 wrong tries, and goes only to the account's own address.
+- Step 1 matters: without it, a stolen device's passkey would keep working beside the new one.
+- If the account has MFA turned on, the invite cannot add a passkey (`403 MFA_REQUIRED`). A passkey-only app normally has no separate MFA, since the passkey is both factors.
+
 ## Passkeys and MFA
 
 With `userVerification: 'required'` (the default) the device checks the user on every sign-in, so a passkey is two factors in one (the device, plus the fingerprint / face / PIN) and no further MFA challenge follows. With `'preferred'` or `'discouraged'`, a sign-in where the device did not check the user still gets the account's MFA challenge.
@@ -224,7 +258,7 @@ Checklist:
 2. **List every origin** the app is served from in `origins`, and nothing else. A staging site on another domain needs its own deployment with its own `rpId`; passkeys don't cross domains.
 3. **Serve over HTTPS**, including any page that embeds the sign-in.
 4. **Run the migration** for `nest_auth_passkeys` and `nest_auth_passkey_challenges`.
-5. **Keep a second way in.** Let users add more than one passkey (a laptop and a phone), or keep a password / one-time-code login. A lost device with the only passkey means an admin has to invite the user again.
+5. **Keep a second way in.** Let users add more than one passkey (a laptop and a phone), or keep a password / one-time-code login. For a passkey-only app, see [Recovery: every passkey is lost](#recovery-every-passkey-is-lost).
 6. **Turn on rate limiting** (`security.rateLimit`): the passkey routes use the `passkeyOptions` and `passkeyVerify` buckets.
 7. **Listen to `LOGIN_FAILED`** with provider `passkey` (audit kind `login_failed`): a signature counter that went back is recorded there.
 
