@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.21.0
+
+- **Added invites** (backend `invite.enabled`): `NestAuthClient.checkInvite(email:, phone:, key:)`
+  returns an `InviteCheck`; `acceptInvite(acceptanceToken:, password:)` on the client and on
+  `NestAuthController` accepts it and signs the member in.
+- **Added passkeys** (backend `passkey.enabled`): `passkeyLoginOptions()` /
+  `passkeyLoginVerify(challengeId:, response:)`, `passkeyRegisterOptions(acceptanceToken:)` /
+  `passkeyRegisterVerify(...)`, `listPasskeys()` and `removePasskey(id)`, with the
+  `PasskeyOptions` and `Passkey` models. Your app shows the platform prompt with a passkey
+  plugin between the two calls.
+
 ## 2.20.0
 
 - **Added contact verification** (backend `registration.verification`):

@@ -1,5 +1,18 @@
 # @ackplus/nest-auth
 
+## 2.21.0
+
+### Minor Changes
+
+- 771de17: Invite records (#33), opt-in with `invite.enabled`: each invite is a row (`nest_auth_invites`) with a one-time key (link token or short typed code, only its hash stored), `expiresIn`, `maxAttempts`, list / resend / revoke routes, `roleIds` (permission `users.invite.roles`), and acceptance through `POST /auth/invite/check` + `POST /auth/invite/accept`, with or without a password (`acceptWith`), which signs the member in. `createUserOnAccept` creates the account only on acceptance. Clients: `checkInvite` / `acceptInvite` (JS, React, Flutter) and the admin calls on the JS client. Without `invite.enabled` nothing changes.
+- e2cc959: Passkey (WebAuthn) sign-in (#32), opt-in with `passkey.enabled` (needs the optional `@simplewebauthn/server` v13 and two new tables): register / sign-in / list / rename / remove routes, sign-in without an identifier, single-use stored challenges, origin / relying-party / signature / counter checks, MFA satisfied when the device verified the user, sessions ended when their passkey is removed, the last sign-in method protected, and `invite.acceptWith: 'passkey'`. Clients: `client.passkey.*`, React `usePasskey()`, Flutter `passkey…` methods. `change-password` on an account without a password now answers `PASSWORD_NOT_SET`.
+
+### Patch Changes
+
+- Updated dependencies [771de17]
+- Updated dependencies [e2cc959]
+  - @ackplus/nest-auth-contracts@2.21.0
+
 ## 2.20.0
 
 ### Minor Changes
