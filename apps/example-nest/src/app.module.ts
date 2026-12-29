@@ -144,6 +144,23 @@ function buildTenantConfig() {
         allowSignUp: true,
       },
 
+      // Passkeys (WebAuthn). On for local development: `localhost` is a valid
+      // relying-party id, and the origins are the example front ends. In
+      // production set PASSKEY_RP_ID to your domain and PASSKEY_ORIGINS to the
+      // exact origins the app is served from.
+      ...(process.env.NODE_ENV === 'test' || process.env.PASSKEY_ENABLED === 'false'
+        ? {}
+        : {
+            passkey: {
+              enabled: true,
+              rpId: process.env.PASSKEY_RP_ID || 'localhost',
+              origins: (process.env.PASSKEY_ORIGINS || 'http://localhost:4200,http://localhost:3001,http://localhost:5173')
+                .split(',')
+                .map((o) => o.trim())
+                .filter(Boolean),
+            },
+          }),
+
       otp: {
         codeExpiresIn: '15m',
         length: 6,

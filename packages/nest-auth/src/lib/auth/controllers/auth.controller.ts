@@ -614,6 +614,8 @@ export class AuthController {
                 enabled: config.passwordless?.enabled === true,
                 allowSignUp: config.passwordless?.allowSignUp === true,
             },
+            // Only when on, so an app without passkeys sees no new field.
+            ...(config.passkey?.enabled === true ? { passkey: { enabled: true } } : {}),
             // OAuth — public client/app ids only (never secrets / private keys).
             google: config.google
                 ? { enabled: true, clientId: config.google.clientId }

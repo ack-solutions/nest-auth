@@ -21,6 +21,7 @@ import { PhonePasswordLoginForm } from './components/phone-password-login-form';
 import { PasswordlessLoginPanel } from './components/passwordless-login-panel';
 import { MfaMethodStep } from './components/mfa-method-step';
 import { MfaVerifyStep } from './components/mfa-verify-step';
+import { PasskeyLoginButton } from './components/passkey-login-button';
 
 export default function LoginPage() {
     const { enqueueSnackbar } = useSnackbar();
@@ -235,7 +236,9 @@ export default function LoginPage() {
                 />
             )}
 
-            <Box sx={{ textAlign: 'center', mt: 1 }}>
+            <PasskeyLoginButton disabled={isLoading} />
+
+            <Box sx={{ textAlign: 'center', mt: 2 }}>
                 <Link component={RouterLink} to="/signup" variant="body2" sx={{ textDecoration: 'none' }}>
                     Don&apos;t have an account? Sign up
                 </Link>

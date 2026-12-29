@@ -13,6 +13,7 @@ import { attachEventCapture, type EventCapture } from '../helpers/event-capture'
 import { VirtualAuthenticator } from '../helpers/virtual-authenticator';
 import { InviteService, RoleService, UserService, NestAuthEvents } from '../../src';
 import { AccessKeyService } from '../../src/lib/user/services/access-key.service';
+import { PasskeyService, passkeyConfigProblems } from '../../src/lib/auth/services/passkey.service';
 import { NestAuthPasskey, NestAuthPasskeyChallenge } from '../../src/lib/auth/entities/passkey.entity';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
 import { PermissionService } from '../../src/lib/permission/services/permission.service';
@@ -92,6 +93,10 @@ describe('passkeys — register, sign in, manage', () => {
         // Only public material is stored.
         const row = (await repo(h, NestAuthPasskey).findOne({ where: { id: passkey.id } })) as NestAuthPasskey;
         expect(row.credentialId).toBe(auth.credentials[0].id);
+    });
+
+    it('client-config tells the app passkeys are available', async () => {
+        expect((await get(h, '/auth/client-config')).body.passkey).toEqual({ enabled: true });
     });
 
     it('login options are the same for everyone and name no credentials', async () => {
@@ -441,15 +446,58 @@ describe('passkeys — off by default, and misconfiguration fails at startup', (
             expect((await post(h, '/auth/passkey/login/options')).body.code).toBe('PASSKEY_NOT_ENABLED');
             expect((await post(h, '/auth/passkey/register/options', {}, token)).body.code).toBe('PASSKEY_NOT_ENABLED');
             expect((await get(h, '/auth/passkeys', token)).body.code).toBe('PASSKEY_NOT_ENABLED');
+
+            // Existing sign-in is untouched, and no session carries passkey data.
+            const login = await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'off@test.local', password: PW } });
+            expect(tokenOf(login.body)).toBeTruthy();
+            expect((await get(h, '/auth/me', tokenOf(login.body))).status).toBe(200);
+            // The public client config does not advertise passkeys.
+            const config = await get(h, '/auth/client-config');
+            expect(JSON.stringify(config.body)).not.toMatch(/passkey/i);
         } finally {
             await h.close();
         }
     }, 60_000);
 
+    it('the WebAuthn package is only loaded when passkeys are on (it stays an optional dependency)', () => {
+        const make = (config: Record<string, unknown>) => new (PasskeyService as any)({ getConfig: () => ({ appName: 'x', ...config }) });
+        const off = make({});
+        off.onModuleInit();
+        expect(off.lib, 'nothing is required while passkeys are off').toBeUndefined();
+
+        const on = make({ passkey: { enabled: true, rpId: 'localhost', origins: ['http://localhost:3000'] } });
+        on.onModuleInit();
+        expect(typeof on.lib?.verifyAuthenticationResponse).toBe('function');
+    });
+
+    it('configuration rules: https outside localhost, origins on the rpId, native origins allowed', () => {
+        const ok = (rp: string, origins: string[]) => expect(passkeyConfigProblems(rp, origins), `${rp} ${origins}`).toEqual([]);
+        const bad = (rp: string, origins: string[], pattern: RegExp) => expect(passkeyConfigProblems(rp, origins).join(' | '), `${rp} ${origins}`).toMatch(pattern);
+
+        ok('example.com', ['https://example.com', 'https://app.example.com', 'https://admin.eu.example.com:8443']);
+        ok('localhost', ['http://localhost:4200', 'http://localhost']);
+        ok('example.com', ['https://app.example.com', 'android:apk-key-hash:abc123']);
+
+        bad('example.com', ['http://app.example.com'], /must use https/);                 // plain http in production
+        bad('example.com', ['https://example.com.evil.net'], /is not on passkey\.rpId/);  // look-alike host
+        bad('example.com', ['https://notexample.com'], /is not on passkey\.rpId/);        // suffix without a dot
+        bad('app.example.com', ['https://example.com'], /is not on passkey\.rpId/);       // parent of the rpId
+        bad('example.com', ['https://app.example.com/login'], /without a path/);
+        bad('example.com', ['https://app.example.com/'], /without a path/);
+        bad('example.com', ['app.example.com'], /is not an origin|full origin/);
+        bad('https://example.com', ['https://example.com'], /bare domain/);
+        bad('example.com:443', ['https://example.com'], /bare domain/);
+        bad('', ['https://example.com'], /rpId is required/);
+        bad('example.com', [], /origins is required/);
+        bad('localhost', ['http://192.168.1.20:4200'], /must use https/);                 // a LAN address is not a secure context
+    });
+
     it('a missing or malformed rpId / origins, and acceptWith passkey without passkeys, refuse to boot', async () => {
         await expect(bootTestApp({ nestAuth: { passkey: { enabled: true, origins: [ORIGIN] } } as any })).rejects.toThrow(/rpId/);
         await expect(bootTestApp({ nestAuth: { passkey: { enabled: true, rpId: 'https://test.local', origins: [ORIGIN] } } as any })).rejects.toThrow(/rpId/);
         await expect(bootTestApp({ nestAuth: { passkey: { enabled: true, rpId: RP, origins: ['app.test.local'] } } as any })).rejects.toThrow(/origins/);
+        await expect(bootTestApp({ nestAuth: { passkey: { enabled: true, rpId: RP, origins: ['http://app.test.local'] } } as any })).rejects.toThrow(/https/);
+        await expect(bootTestApp({ nestAuth: { passkey: { enabled: true, rpId: RP, origins: ['https://other.example'] } } as any })).rejects.toThrow(/not on passkey\.rpId/);
         await expect(bootTestApp({ nestAuth: { invite: { enabled: true, acceptWith: 'passkey' } } as any })).rejects.toThrow(/passkey\.enabled/);
     }, 60_000);
 });

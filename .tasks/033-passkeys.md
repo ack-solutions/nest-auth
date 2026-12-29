@@ -44,7 +44,14 @@ Also: a raced duplicate registration answers `PASSKEY_VERIFICATION_FAILED` inste
 
 - Sign-in with non-discoverable credentials (would need an identifier, and fake credentials to avoid enumeration).
 - Admin console: listing and removing a user's passkeys.
-- Browser testing in Chrome and Safari in the example apps: the ceremonies are tested with a software authenticator, not a real browser.
+- Safari, and sign-in with a real Touch ID prompt: need a person at the device. Chrome is covered by `apps/example-react/e2e/passkeys.e2e.mjs` (headless Chrome with its virtual authenticator, 26 checks).
+
+## Follow-up: examples, browser test, production checks
+
+- Example apps: passkeys on for `localhost` in `example-nest` (env `PASSKEY_*`); sign-in button and a Passkeys tab in `example-react`; sign-in button in `example-next`.
+- Startup validation (`passkeyConfigProblems`): bare-domain `rpId`; origins `https` except `localhost`; each origin on the `rpId` or a subdomain; no path; Android native origins accepted.
+- `GET /auth/client-config` has `passkey: { enabled: true }` only when passkeys are on.
+- The WebAuthn package is required lazily: never loaded while passkeys are off (tested).
 
 ## Verification
 

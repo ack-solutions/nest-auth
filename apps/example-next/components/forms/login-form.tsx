@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useNestAuth } from '@ackplus/nest-auth-react';
+import { useClientConfig, useNestAuth, usePasskey } from '@ackplus/nest-auth-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -14,6 +14,12 @@ export function LoginForm() {
   const [loading, setLoading] = useState(false);
   
   const { login } = useNestAuth();
+  const passkey = usePasskey();
+  // Decided after mount: the server render can't know what the browser supports.
+  const [passkeyReady, setPasskeyReady] = useState(false);
+  // ...and the server must have passkeys on (`GET /auth/client-config`).
+  const { config } = useClientConfig();
+  useEffect(() => setPasskeyReady(passkey.isSupported && config?.passkey?.enabled === true), [passkey.isSupported, config]);
   const router = useRouter();
   const searchParams = useSearchParams();
   const from = searchParams.get('from') || '/dashboard';
@@ -28,6 +34,22 @@ export function LoginForm() {
       router.push(from);
     } catch (err: any) {
       setError(err.message || 'Failed to login');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasskey = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      await passkey.login();
+      router.push(from);
+    } catch (err: any) {
+      // Closing the prompt is not an error worth showing.
+      if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+        setError(err.message || 'Could not sign in with a passkey');
+      }
     } finally {
       setLoading(false);
     }
@@ -79,6 +101,12 @@ export function LoginForm() {
           {loading ? 'Logging in...' : 'Login'}
         </Button>
       </form>
+
+      {passkeyReady && (
+        <Button type="button" className="w-full" disabled={loading} onClick={handlePasskey}>
+          Sign in with a passkey
+        </Button>
+      )}
 
       <div className="text-center text-sm">
         Don&apos;t have an account?{' '}

@@ -35,6 +35,11 @@ export class PasswordlessAuthConfigDto implements IPasswordlessAuthConfig {
     allowSignUp?: boolean;
 }
 
+export class PasskeyPublicConfigDto {
+    @ApiProperty({ example: true })
+    enabled: boolean;
+}
+
 export class OAuthProviderPublicConfigDto implements IOAuthProviderPublicConfig {
     @ApiProperty({ example: false })
     enabled: boolean;
@@ -199,6 +204,9 @@ export class ClientConfigResponseDto {
 
     @ApiPropertyOptional({ type: PasswordlessAuthConfigDto })
     passwordless?: PasswordlessAuthConfigDto;
+
+    @ApiPropertyOptional({ type: PasskeyPublicConfigDto, description: 'Present only when `passkey.enabled` is set.' })
+    passkey?: PasskeyPublicConfigDto;
 
     @ApiPropertyOptional({ type: OAuthProviderPublicConfigDto })
     google?: OAuthProviderPublicConfigDto;

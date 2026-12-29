@@ -6522,6 +6522,18 @@
           "enabled"
         ]
       },
+      "PasskeyPublicConfigDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
       "OAuthProviderPublicConfigDto": {
         "type": "object",
         "properties": {
@@ -6738,6 +6750,14 @@
           },
           "passwordless": {
             "$ref": "#/components/schemas/PasswordlessAuthConfigDto"
+          },
+          "passkey": {
+            "description": "Present only when `passkey.enabled` is set.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PasskeyPublicConfigDto"
+              }
+            ]
           },
           "google": {
             "$ref": "#/components/schemas/OAuthProviderPublicConfigDto"

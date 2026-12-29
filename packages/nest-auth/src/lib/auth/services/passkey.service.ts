@@ -72,11 +72,8 @@ export class PasskeyService implements OnModuleInit {
             return;
         }
         const { rpId, origins } = this.options;
-        if (!rpId || /[/:]/.test(rpId)) {
-            throw new Error("passkey.rpId is required and must be a bare domain (e.g. 'example.com'), without scheme, port or path");
-        }
-        if (!origins.length || origins.some((o) => !/^https?:\/\/[^/]+$/.test(o))) {
-            throw new Error("passkey.origins is required: full origins such as 'https://app.example.com', without a path");
+        for (const problem of passkeyConfigProblems(rpId, origins)) {
+            throw new Error(problem);
         }
         this.webauthn(); // throws a clear error when @simplewebauthn/server is missing
     }
@@ -487,4 +484,53 @@ export class PasskeyService implements OnModuleInit {
             lastUsedAt: p.lastUsedAt ?? null,
         };
     }
+}
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const isLocalHost = (host: string) => LOCAL_HOSTS.has(host) || host.endsWith('.localhost');
+
+/**
+ * What is wrong with a passkey configuration, as messages (empty when fine).
+ * These are the rules browsers enforce anyway; checking them at startup turns
+ * a sign-in that silently never works into an error the developer sees.
+ *
+ * - `rpId` is a bare domain: no scheme, port or path.
+ * - Every web origin is a full origin without a path, and is **https** unless
+ *   it is a local development host (WebAuthn only runs in a secure context).
+ * - Every web origin's host is `rpId` or one of its subdomains: a browser
+ *   refuses a passkey request whose relying-party id isn't a suffix of the page.
+ * - Native Android origins (`android:apk-key-hash:…`) are accepted as they are.
+ */
+export function passkeyConfigProblems(rpId: string, origins: string[]): string[] {
+    const problems: string[] = [];
+    if (!rpId || /[/:\s]/.test(rpId) || rpId.startsWith('.')) {
+        problems.push("passkey.rpId is required and must be a bare domain (e.g. 'example.com'), without scheme, port or path");
+        return problems;
+    }
+    if (!origins.length) {
+        problems.push("passkey.origins is required: every origin the app is served from, e.g. ['https://app.example.com']");
+        return problems;
+    }
+    for (const origin of origins) {
+        if (origin.startsWith('android:apk-key-hash:')) continue;
+        let url: URL;
+        try {
+            url = new URL(origin);
+        } catch {
+            problems.push(`passkey.origins: '${origin}' is not an origin (expected e.g. 'https://app.example.com')`);
+            continue;
+        }
+        if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin) {
+            problems.push(`passkey.origins: '${origin}' must be a full origin without a path or trailing slash (e.g. '${url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : 'https://app.example.com'}')`);
+            continue;
+        }
+        const host = url.hostname.toLowerCase();
+        if (url.protocol === 'http:' && !isLocalHost(host)) {
+            problems.push(`passkey.origins: '${origin}' must use https. Passkeys only work in a secure context; plain http is allowed for localhost only`);
+        }
+        if (host !== rpId && !host.endsWith(`.${rpId}`)) {
+            problems.push(`passkey.origins: '${origin}' is not on passkey.rpId '${rpId}'. The origin's host must be the rpId or one of its subdomains`);
+        }
+    }
+    return problems;
 }

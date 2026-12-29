@@ -22,6 +22,7 @@ Off by default (`passkey.enabled`). See [Passkeys](/docs/authentication/passkeys
 
 - **Added (backend):** `passkey: { enabled, rpId, origins, rpName, userVerification, attestation, challengeTtl, revokeSessionsOnRemove }`. Needs the optional `@simplewebauthn/server` (v13) package and the new `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables. Routes: `POST /auth/passkey/register/options|verify`, `POST /auth/passkey/login/options|verify`, `GET /auth/passkeys`, `PATCH` and `DELETE /auth/passkeys/:id`.
 - **Sign-in needs no identifier** (discoverable credentials), so the options are the same for everyone. Challenges are stored, single use, expire in 5 minutes and are bound to their ceremony and user. Origin, relying party, signature and signature counter are checked; every refusal answers `PASSKEY_VERIFICATION_FAILED` and is recorded on `LOGIN_FAILED`.
+- **Configuration is checked at startup:** `rpId` must be a bare domain, every origin `https` (plain `http` for `localhost` only) and on the `rpId` or a subdomain. `GET /auth/client-config` has `passkey: { enabled: true }` when passkeys are on.
 - **MFA:** a passkey sign-in where the device checked the user needs no further MFA challenge.
 - **Invites:** `invite.acceptWith: 'passkey'` — the member accepts by registering a passkey; no password exists at any point.
 - **Managing:** removing a passkey ends the sessions created with it; the last sign-in method can't be removed (`PASSKEY_LAST_SIGN_IN_METHOD`).

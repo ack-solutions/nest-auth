@@ -97,6 +97,7 @@ export async function passkeyFlows(auth: AuthClient) {
 }
 ```
 
+- Production: `origins` must be `https` (plain `http` only for `localhost`) and on the `rpId` or a subdomain of it; the app refuses to start otherwise. `GET /auth/client-config` has `passkey.enabled` when passkeys are on: show the button only then.
 - Never write your own WebAuthn routes or challenge store: the package checks the challenge (single use, 5 minutes, bound to its ceremony and user), the origin, the relying party, the signature and the signature counter.
 - Refusals answer `PASSKEY_VERIFICATION_FAILED`; a stale challenge `PASSKEY_CHALLENGE_INVALID`; removing the only sign-in method `PASSKEY_LAST_SIGN_IN_METHOD`.
 - A panel with no passwords: `registration: { enabled: false }`, `invite: { enabled: true, acceptWith: 'passkey', createUserOnAccept: true }`, and the member finishes with `auth.passkey.register({ acceptanceToken })` after `checkInvite`.

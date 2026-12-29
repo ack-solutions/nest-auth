@@ -7,7 +7,8 @@
     "dev": "vite --port 4200",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:passkeys": "node e2e/passkeys.e2e.mjs"
   },
   "dependencies": {
     "@ackplus/nest-auth-client": "workspace:*",

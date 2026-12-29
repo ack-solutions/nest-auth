@@ -27,6 +27,8 @@ Add the `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables with a mi
 
 > **Choose `rpId` once.** Passkeys are bound to it. Changing it later orphans every passkey your users registered. Use the registrable domain (`example.com`), so passkeys work on all its subdomains.
 
+Passkeys are optional in every sense: with `passkey.enabled` off (the default) the package is never loaded, the routes answer `400 PASSKEY_NOT_ENABLED`, no existing route or response changes, and the two tables are never read. Every other sign-in method keeps working beside passkeys when they are on.
+
 ## Sign in
 
 ```ts
@@ -40,6 +42,16 @@ if (client.passkey.isSupported()) {
 // @ackplus/nest-auth-react
 const { isSupported, login } = usePasskey();
 ```
+
+`GET /auth/client-config` carries `passkey: { enabled: true }` when the server has passkeys on, so a login page can show the button only when both the server and the browser support it:
+
+```tsx
+const { config } = useClientConfig();
+const { isSupported, login } = usePasskey();
+if (!isSupported || !config?.passkey?.enabled) return null;
+```
+
+If the user closes the prompt, `login()` rejects with a `NotAllowedError`: show nothing, and leave the password form where it is.
 
 No email is asked for. The passkey itself says who the user is (a *discoverable* credential), so the sign-in options are the same for every visitor and reveal nothing about which accounts exist.
 
@@ -102,6 +114,73 @@ What the server checks on every answer:
 - **The signature counter** must not go back. A counter that does means a copy of the key is in use, and the sign-in is refused. (Synced passkeys always report 0, which is fine.)
 
 An unknown passkey, a bad signature, a wrong origin and a counter that went back all answer the same `401 PASSKEY_VERIFICATION_FAILED`.
+
+## Going to production
+
+Browsers only run passkeys in a **secure context**, and only for a relying-party id that matches the page. The module checks the same rules at startup, so a mistake is an error on boot instead of a sign-in that never works:
+
+| Rule | Checked at startup |
+| --- | --- |
+| `rpId` is a bare domain (`example.com`): no scheme, port or path | yes |
+| Every origin is `https://…` — plain `http://` is accepted for `localhost` only | yes |
+| Every origin's host is the `rpId` or one of its subdomains | yes |
+| Origins have no path or trailing slash | yes |
+| Native Android origins (`android:apk-key-hash:…`) are taken as they are | yes |
+
+Checklist:
+
+1. **Pick the `rpId` for good.** Use the registrable domain (`example.com`), not `app.example.com`, unless you want passkeys tied to that one host. It cannot be changed later without every user registering again.
+2. **List every origin** the app is served from in `origins`, and nothing else. A staging site on another domain needs its own deployment with its own `rpId`; passkeys don't cross domains.
+3. **Serve over HTTPS**, including any page that embeds the sign-in.
+4. **Run the migration** for `nest_auth_passkeys` and `nest_auth_passkey_challenges`.
+5. **Keep a second way in.** Let users add more than one passkey (a laptop and a phone), or keep a password / one-time-code login. A lost device with the only passkey means an admin has to invite the user again.
+6. **Turn on rate limiting** (`security.rateLimit`): the passkey routes use the `passkeyOptions` and `passkeyVerify` buckets.
+7. **Listen to `LOGIN_FAILED`** with provider `passkey` (audit kind `login_failed`): a signature counter that went back is recorded there.
+
+Configure it from the environment, as the example app does:
+
+```ts
+passkey: {
+  enabled: true,
+  rpId: process.env.PASSKEY_RP_ID,                           // example.com
+  origins: process.env.PASSKEY_ORIGINS.split(','),          // https://app.example.com,https://admin.example.com
+},
+```
+
+## Try it locally
+
+The example apps have passkeys on for `localhost`:
+
+```bash
+DB_DRIVER=sqljs pnpm -C apps/example-nest start
+```
+
+```bash
+VITE_API_BASE_URL=http://localhost:3333/api pnpm -C apps/example-react dev
+```
+
+Open `http://localhost:4200`, sign up, then **Security → Passkeys → Add a passkey**; sign out and use **Sign in with a passkey**. Use `localhost`, not `127.0.0.1`: the relying-party id must match the host.
+
+An automated run of the same flows in headless Chrome, with Chrome's built-in virtual authenticator (no fingerprint needed):
+
+```bash
+CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm --filter example-react test:passkeys
+```
+
+It covers registration, several passkeys on one account, sign-in, a replayed answer, a cloned key, account isolation, a dismissed prompt with password fallback, and removal.
+
+## Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| The app refuses to start: `passkey.origins: … must use https` | An `http://` origin that isn't `localhost`. Passkeys need HTTPS. |
+| The app refuses to start: `… is not on passkey.rpId` | The origin's host isn't the `rpId` or a subdomain of it. |
+| The browser throws `SecurityError` before any prompt | The page's host doesn't match the `rpId` (e.g. opened on `127.0.0.1` with `rpId: 'localhost'`). |
+| `PASSKEY_VERIFICATION_FAILED` right after the prompt | The page's origin isn't in `passkey.origins`, or the passkey was removed on the server. |
+| `PASSKEY_CHALLENGE_INVALID` | The prompt was left open longer than `challengeTtl` (5 minutes), or the answer was sent twice. Start again. |
+| The button never shows | The browser has no passkey support, or `client-config` has no `passkey.enabled`. |
+| Adding the same device twice fails in the browser | Expected: a device holds one passkey per account. |
+| `403 MFA_REQUIRED` when adding a passkey | The session hasn't finished its MFA challenge. Finish signing in first. |
 
 ## Without `navigator.credentials` (React Native, Flutter)
 

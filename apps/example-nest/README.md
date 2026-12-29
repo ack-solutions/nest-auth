@@ -349,6 +349,24 @@ curl -X PATCH http://localhost:3000/users/1 \
 curl -X DELETE http://localhost:3000/users/1
 ```
 
+## 🔑 Passkeys
+
+Passkeys (WebAuthn) are on for local development: relying-party id `localhost`, origins `http://localhost:4200`, `:3001` and `:5173` (the example front ends).
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PASSKEY_ENABLED` | on | `false` turns passkeys off |
+| `PASSKEY_RP_ID` | `localhost` | your domain in production, e.g. `example.com` |
+| `PASSKEY_ORIGINS` | the three localhost origins | comma-separated; `https` only outside localhost |
+
+Try it: start this app (`DB_DRIVER=sqljs pnpm start`) and the React example (`VITE_API_BASE_URL=http://localhost:3333/api pnpm -C ../example-react dev`), sign up, then **Security → Passkeys → Add a passkey**. Sign out and use **Sign in with a passkey**.
+
+Automated, in headless Chrome with a virtual authenticator (no fingerprint needed):
+
+```bash
+CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm --filter example-react test:passkeys
+```
+
 ## 🧪 Testing
 
 This app ships a full **end-to-end API test suite** (`test/*.e2e-spec.ts`) that boots

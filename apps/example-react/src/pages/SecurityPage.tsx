@@ -44,6 +44,8 @@ import {
     Key as KeyIcon,
     CheckCircle as CheckCircleIcon,
 } from '@mui/icons-material';
+import { Fingerprint as FingerprintIcon } from '@mui/icons-material';
+import PasskeysPanel from '../components/PasskeysPanel';
 import { config } from '../config';
 
 // Same origin the AuthClient uses (VITE_API_BASE_URL, e.g. http://localhost:3333/api).
@@ -291,6 +293,7 @@ export default function SecurityPage() {
                 >
                     <Tab icon={<LockIcon />} iconPosition="start" label="Password" />
                     <Tab icon={<SecurityIcon />} iconPosition="start" label="Two-Factor Auth" />
+                    <Tab icon={<FingerprintIcon />} iconPosition="start" label="Passkeys" />
                 </Tabs>
 
                 <CardContent>
@@ -485,6 +488,11 @@ export default function SecurityPage() {
                                 )}
                             </>
                         )}
+                    </TabPanel>
+
+                    {/* Passkeys Tab */}
+                    <TabPanel value={tabValue} index={2}>
+                        <PasskeysPanel />
                     </TabPanel>
                 </CardContent>
             </Card>

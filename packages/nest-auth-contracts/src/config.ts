@@ -209,6 +209,8 @@ export interface IClientConfig {
     emailAuth?: IEmailAuthConfig;
     phoneAuth?: IPhoneAuthConfig;
     passwordless?: IPasswordlessAuthConfig;
+    /** Present only when the backend has `passkey.enabled`: show the passkey sign-in button. */
+    passkey?: { enabled: boolean };
     google?: IOAuthProviderPublicConfig;
     facebook?: IOAuthProviderPublicConfig;
     apple?: IOAuthProviderPublicConfig;
