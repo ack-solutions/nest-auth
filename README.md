@@ -45,7 +45,7 @@ All four packages release together with the same version number. Pin them all to
 
 ## ✨ Highlights
 
-- 9 authentication methods (email, phone, OAuth ×4, passwordless, magic link, custom OAuth, API keys)
+- 10 authentication methods (email, phone, OAuth ×4, passwordless, magic link, passkeys, custom OAuth, API keys)
 - TOTP / Email OTP / SMS OTP MFA with recovery codes and trusted devices
 - Database, Redis, and in-memory session backends
 - Header or HttpOnly-cookie tokens, with auto-refresh and refresh-queue deduplication

@@ -39,7 +39,7 @@ NestAuthModule.forRoot({
 });
 ```
 
-Add the `nest_auth_invites` table with a migration if you don't use `synchronize`.
+Add the `nest_auth_invites` table with a migration if you don't use `synchronize`. It is part of `NestAuthEntities`, so `npx typeorm migration:generate` picks it up.
 
 ### 1. Issue the invite and send the key
 

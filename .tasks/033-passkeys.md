@@ -44,7 +44,7 @@ Also: a raced duplicate registration answers `PASSKEY_VERIFICATION_FAILED` inste
 
 - Sign-in with non-discoverable credentials (would need an identifier, and fake credentials to avoid enumeration).
 - Admin console: listing and removing a user's passkeys.
-- Safari, and sign-in with a real Touch ID prompt: need a person at the device. Chrome is covered by `apps/example-react/e2e/passkeys.e2e.mjs` (headless Chrome with its virtual authenticator, 26 checks).
+- (Done by hand, 2026-12-29: Chrome and Safari on macOS with a real Touch ID prompt, reported working by the maintainer.) Chrome is covered by `apps/example-react/e2e/passkeys.e2e.mjs` (headless Chrome with its virtual authenticator, 26 checks).
 
 ## Follow-up: examples, browser test, production checks
 

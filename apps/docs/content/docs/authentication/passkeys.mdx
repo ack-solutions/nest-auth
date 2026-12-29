@@ -29,6 +29,97 @@ Add the `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables with a mi
 
 Passkeys are optional in every sense: with `passkey.enabled` off (the default) the package is never loaded, the routes answer `400 PASSKEY_NOT_ENABLED`, no existing route or response changes, and the two tables are never read. Every other sign-in method keeps working beside passkeys when they are on.
 
+## Implement it in your app
+
+Five steps. Each later section of this page explains one of them in more detail.
+
+**1. Install the WebAuthn package on the backend** (only apps that turn passkeys on need it):
+
+```bash
+npm i @simplewebauthn/server@13
+```
+
+**2. Turn passkeys on** in `NestAuthModule.forRoot` (see [Turn it on](#turn-it-on) for every option):
+
+```ts
+passkey: {
+  enabled: true,
+  rpId: process.env.PASSKEY_RP_ID!,                    // example.com  ('localhost' in development)
+  origins: process.env.PASSKEY_ORIGINS!.split(','),    // https://app.example.com
+},
+```
+
+**3. Add the two tables.** They are part of `NestAuthEntities`, so with `synchronize: true` (development) they appear on the next start. With migrations, generate one from the entities, review it and run it:
+
+```bash
+npx typeorm migration:generate src/migrations/AddPasskeys -d src/data-source.ts
+```
+
+```bash
+npx typeorm migration:run -d src/data-source.ts
+```
+
+The migration creates `nest_auth_passkeys` and `nest_auth_passkey_challenges`.
+
+**4. Add the sign-in button** to your login page. React:
+
+```tsx
+import { useClientConfig, usePasskey } from '@ackplus/nest-auth-react';
+
+export function PasskeyLoginButton() {
+  const { config } = useClientConfig();          // the server has passkeys on?
+  const { isSupported, login } = usePasskey();   // this browser can do it?
+  if (!isSupported || !config?.passkey?.enabled) return null;
+
+  const onClick = async () => {
+    try {
+      await login();                             // browser prompt, then the user is signed in
+    } catch (err: any) {
+      if (err?.name === 'NotAllowedError') return; // the user closed the prompt
+      showError(err.message);
+    }
+  };
+  return <button onClick={onClick}>Sign in with a passkey</button>;
+}
+```
+
+Without React, the same with the client:
+
+```ts
+if (client.passkey.isSupported()) await client.passkey.login();
+```
+
+**5. Let signed-in users manage their passkeys**, on a security or profile page:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { usePasskey } from '@ackplus/nest-auth-react';
+import type { IPasskey } from '@ackplus/nest-auth-client';
+
+export function Passkeys() {
+  const { register, list, remove } = usePasskey();
+  const [passkeys, setPasskeys] = useState<IPasskey[]>([]);
+  const refresh = () => list().then(setPasskeys);
+  useEffect(() => { void refresh(); }, []);
+
+  return (
+    <>
+      {passkeys.map((p) => (
+        <div key={p.id}>
+          {p.label ?? 'Passkey'}
+          <button onClick={() => remove(p.id).then(refresh)}>Remove</button>
+        </div>
+      ))}
+      <button onClick={() => register({ label: 'My device' }).then(refresh)}>Add a passkey</button>
+    </>
+  );
+}
+```
+
+That is the whole integration: there are no WebAuthn routes, challenge store or credential table for you to write. Working versions of both components are in the example apps (`apps/example-react/src/pages/auth/components/passkey-login-button.tsx` and `apps/example-react/src/components/PasskeysPanel.tsx`). Before you ship, go through [Going to production](#going-to-production).
+
+Nothing else changes for your users: passwords, one-time codes, social sign-in and MFA keep working exactly as before, and a user who never adds a passkey never sees a difference.
+
 ## Sign in
 
 ```ts
@@ -160,6 +251,8 @@ VITE_API_BASE_URL=http://localhost:3333/api pnpm -C apps/example-react dev
 ```
 
 Open `http://localhost:4200`, sign up, then **Security → Passkeys → Add a passkey**; sign out and use **Sign in with a passkey**. Use `localhost`, not `127.0.0.1`: the relying-party id must match the host.
+
+Checked by hand in Chrome and Safari on macOS with Touch ID (register, sign in, cancel, remove).
 
 An automated run of the same flows in headless Chrome, with Chrome's built-in virtual authenticator (no fingerprint needed):
 

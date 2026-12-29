@@ -9,6 +9,29 @@ Within the v2 line, upgrades are **additive and non-breaking** — new features 
 
 Whatever version you land on, keep **every** `@ackplus/nest-auth-*` package on the **same** version (plus `nest_auth_flutter` if you use it). Mixing versions — e.g. an old `-contracts` with a new core — is the only thing that reliably bites within v2.
 
+## 2.20.x → 2.21.0 — passkeys and invite records
+
+A feature release. **No code change is required, and nothing changes until you turn a new option on.** Bump every package to `2.21.0`.
+
+| New, opt-in | Turn on with | You also need |
+| --- | --- | --- |
+| [Passkey sign-in](/docs/authentication/passkeys) | `passkey: { enabled: true, rpId, origins }` | `npm i @simplewebauthn/server@13`; the `nest_auth_passkeys` and `nest_auth_passkey_challenges` tables |
+| [Invite records](/docs/recipes/inviting-members) (one-time key, expiry, revoke, resend, accept without a password or with a passkey) | `invite: { enabled: true }` | the `nest_auth_invites` table |
+
+**Database.** Three new tables. They are in `NestAuthEntities`, so `synchronize: true` creates them. With migrations, generate one (`typeorm migration:generate`) before you enable the option; until then the tables are never read, so an app that enables neither feature needs no migration to upgrade.
+
+One behaviour change, whether or not you enable anything:
+
+| What changes | Before | After |
+| --- | --- | --- |
+| `POST /auth/change-password` on an account that has **no** password (social or one-time-code sign-in only) | `400 CURRENT_PASSWORD_INCORRECT` | `400 PASSWORD_NOT_SET` |
+
+If your UI matches on that code to show "wrong password", add `PASSWORD_NOT_SET` and tell the user to use "forgot password" to set one.
+
+New things you may want to use: `client.passkey.*`, `usePasskey()`, `checkInvite` / `acceptInvite`, the `users.invite.roles` permission (needed to send `roleIds` on `POST /auth/invite`), and `passkey.enabled` in `GET /auth/client-config`.
+
+Full list: [2.21.0 changelog](/docs/changelog).
+
 ## 2.19.x → 2.20.0 — contact verification
 
 No code change and no database migration are required. The new options (`registration.verification`, the `tenant.discoverOnLogin` follow-ups) are all off by default. A few behaviours change for security:

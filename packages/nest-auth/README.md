@@ -55,7 +55,7 @@ It detects your stack (or pass `--stack backend`) and only adds agent instructio
 
 | Capability | Notes |
 | --- | --- |
-| **9 sign-in methods** | Email + password · phone + password · passwordless OTP · magic link · Google · Facebook · Apple · GitHub · API keys + custom OAuth providers |
+| **10 sign-in methods** | Email + password · phone + password · passwordless OTP · magic link · passkeys (WebAuthn) · Google · Facebook · Apple · GitHub · API keys + custom OAuth providers |
 | **MFA** | TOTP · email OTP · SMS OTP · recovery codes · trusted-device tokens |
 | **Sessions** | Database (default), Redis, or in-memory · auto-refresh · refresh-token rotation · password-hash-prefix invalidation |
 | **Multi-tenancy** | `disabled` / `shared` / `isolated` modes · tenant-aware decorators · per-request context |
