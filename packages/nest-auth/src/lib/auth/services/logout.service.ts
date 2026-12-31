@@ -72,18 +72,23 @@ export class LogoutService {
         const session = await this.sessionManager.getSession(payload.sessionId).catch(() => null);
         if (!session?.id || (payload.sub && session.userId && payload.sub !== session.userId)) return false;
 
-        const user = await this.userRepository.findOne({ where: { id: session.userId } });
-        await this.eventEmitter.emitAsync(
-            NestAuthEvents.LOGGED_OUT,
-            new LoggedOutEvent({
-                user: user as NestAuthUser,
-                tenantId: (session.data as any)?.tenantId,
-                session: session as any,
-                logoutType,
-                reason,
-            }),
-        );
+        // Revoke first: a listener that throws must not leave the session alive.
         await this.sessionManager.revokeSession(session.id, 'logout');
+        const user = await this.userRepository.findOne({ where: { id: session.userId } });
+        if (user) {
+            try {
+                await this.eventEmitter.emitAsync(
+                    NestAuthEvents.LOGGED_OUT,
+                    new LoggedOutEvent({
+                        user,
+                        tenantId: (session.data as any)?.tenantId,
+                        session: session as any,
+                        logoutType,
+                        reason,
+                    }),
+                );
+            } catch { /* the session is already ended */ }
+        }
         return true;
     }
 

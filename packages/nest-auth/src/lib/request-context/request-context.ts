@@ -105,7 +105,10 @@ export class RequestContext {
             ipAddress: this.getIpAddress(),
             browser: this.getBrowser(),
             // The header as sent (bounded), so an app can show or parse it itself.
-            userAgent: typeof header === 'string' ? header.slice(0, 512) : '',
+            // 255: the column's length on MySQL, MSSQL and Oracle. A longer value
+            // (in-app webviews send them, and anyone can) failed the insert, and
+            // with it the sign-in.
+            userAgent: typeof header === 'string' ? header.slice(0, 255) : '',
         };
     }
 

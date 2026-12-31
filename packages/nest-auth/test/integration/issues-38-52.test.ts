@@ -248,6 +248,15 @@ describe('#40–#50 single-tenant app', () => {
         }
     });
 
+    it('#46 a very long User-Agent does not break sign-in (stored up to the column length)', async () => {
+        await signup(h, 'long-agent@test.local');
+        const res = await login(h, 'long-agent@test.local', PW, { 'User-Agent': 'X'.repeat(900) });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        const user = (await users(h).findOne({ where: { email: 'long-agent@test.local' } }))!;
+        const rows = await h.get(DataSource).getRepository(NestAuthSession).find({ where: { userId: user.id } });
+        expect(Math.max(...rows.map((r) => (r.userAgent ?? '').length))).toBe(255);
+    });
+
     it('#47 logout with an expired access token ends the session through the refresh token', async () => {
         const res = await signup(h, 'expired-logout@test.local');
         const access = tokenOf(res.body)!;
@@ -353,6 +362,8 @@ describe('#51 #52 rate limiting', () => {
         expect((await post(h, '/probe/count-me', {}, a)).status).toBe(201);
         expect((await post(h, '/probe/count-me', {}, a)).status).toBe(429);   // a is over its limit
         expect((await post(h, '/probe/count-me', {}, b)).status).toBe(201);   // b is not
+        // Adding a made-up email to the body does not escape the caller's own count.
+        expect((await post(h, '/probe/count-me', { email: 'someone-else@test.local' }, a)).status).toBe(429);
         // A forged token does not get a counter of its own: it falls back to the IP.
         const forged = 'eyJhbGciOiJIUzI1NiJ9.' + Buffer.from(JSON.stringify({ sub: 'made-up' })).toString('base64url') + '.x';
         await post(h, '/probe/count-me', {}, forged);

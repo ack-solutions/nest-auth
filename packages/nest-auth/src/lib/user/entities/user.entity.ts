@@ -253,8 +253,10 @@ export class NestAuthUser extends BaseEntity {
             }
         }
         // Only these two columns: saving the whole entity wrote back whatever
-        // else had changed since this object was read.
-        await userRepo.update({ id: this.id }, { email: this.email ?? null, emailVerifiedAt: this.emailVerifiedAt ?? null } as any);
+        // else had changed since this object was read. `save()` of a partial
+        // (not `update()`), so the cache subscriber gets the id and drops the
+        // cached verified state.
+        await userRepo.save({ id: this.id, email: this.email ?? null, emailVerifiedAt: this.emailVerifiedAt ?? null } as any);
     }
 
     /**
@@ -287,7 +289,7 @@ export class NestAuthUser extends BaseEntity {
                 await identityRepo.remove(identity);
             }
         }
-        await userRepo.update({ id: this.id }, { phone: this.phone ?? null, phoneVerifiedAt: this.phoneVerifiedAt ?? null } as any);
+        await userRepo.save({ id: this.id, phone: this.phone ?? null, phoneVerifiedAt: this.phoneVerifiedAt ?? null } as any);
     }
 
     async validatePassword(password: string): Promise<boolean> {

@@ -153,11 +153,13 @@ export class RateLimitService {
 
         const keyBy = this.cfg()?.keyBy ?? 'both';
         const ip = this.clientIp(req);
-        const identifier = await this.identifier(req, key);
+        const identifiers = await this.identifiers(req, key);
 
         const keys: string[] = [];
         if (keyBy === 'ip' || keyBy === 'both') keys.push(`${bucket}:ip:${ip}`);
-        if ((keyBy === 'identifier' || keyBy === 'both') && identifier) keys.push(`${bucket}:id:${identifier}`);
+        if (keyBy === 'identifier' || keyBy === 'both') {
+            for (const identifier of identifiers) keys.push(`${bucket}:id:${identifier}`);
+        }
         if (keys.length === 0) keys.push(`${bucket}:ip:${ip}`); // always have at least the IP key
 
         for (const key of keys) {
@@ -185,8 +187,8 @@ export class RateLimitService {
 
     /**
      * What to count the request by, besides the IP:
-     * 1. the route's own key (`@RateLimit(bucket, { key })`);
-     * 2. the account named in the body (email / phone / identifier);
+     * 1. the route's own key (`@RateLimit(bucket, { key })`), alone; otherwise
+     * 2. the account named in the body (email / phone / identifier), and
      * 3. the signed-in user, or the user of a `verificationToken`.
      *
      * (3) is for routes whose body names nobody: MFA verify, a signed-in
@@ -195,18 +197,23 @@ export class RateLimitService {
      * first: an unverified `sub` would let a caller invent a new counter per
      * request.
      */
-    private async identifier(req: Request, key?: (req: any) => string | undefined | null): Promise<string | undefined> {
+    private async identifiers(req: Request, key?: (req: any) => string | undefined | null): Promise<string[]> {
         const clean = (raw: unknown) => (typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase().slice(0, 256) : undefined);
         if (typeof key === 'function') {
             let own: unknown;
             try { own = key(req); } catch { own = undefined; }
             const named = clean(own);
-            if (named) return `key:${named}`;
+            if (named) return [`key:${named}`];
         }
         const b: any = (req as any).body ?? {};
+        // BOTH, when both are there. The body names the account under attack
+        // (login, forgot-password); the user is who is asking. Counting only the
+        // body would let a signed-in caller add a random `email` to every MFA
+        // code guess and never touch its own count; counting only the user would
+        // let one account spray guesses at many others.
         const fromBody = clean(b.credentials?.email ?? b.credentials?.phone ?? b.email ?? b.phone ?? b.identifier);
-        if (fromBody) return fromBody;
-        return this.userOf(req, b);
+        const user = await this.userOf(req, b);
+        return [fromBody, user].filter((x): x is string => !!x);
     }
 
     private async userOf(req: Request, body: any): Promise<string | undefined> {
@@ -220,7 +227,7 @@ export class RateLimitService {
             if (!token) continue;
             try {
                 const payload: any = await this.jwt.verifyToken(token);
-                if (typeof payload?.sub === 'string' && payload.sub) return `user:${payload.sub}`;
+                if ((payload?.type ?? 'access') === 'access' && typeof payload?.sub === 'string' && payload.sub) return `user:${payload.sub}`;
             } catch { /* expired or forged: no user */ }
         }
         if (typeof body?.verificationToken === 'string' && body.verificationToken) {

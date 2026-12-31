@@ -457,7 +457,15 @@ export class AuthController {
                 // user. The refresh token (body, or cookie) still names the
                 // session: end it, instead of answering "logged out" while the
                 // session lives on until its refresh token runs out.
-                const refreshToken = input?.refreshToken || this.refreshTokenFromCookies(req);
+                let refreshToken = input?.refreshToken;
+                if (!refreshToken) {
+                    refreshToken = this.refreshTokenFromCookies(req);
+                    // A cookie is sent by the browser on its own, so the same
+                    // CSRF check as any cookie-authenticated write applies
+                    // (a no-op unless `security.csrf` is on). It throws for a
+                    // cross-site request, and nothing is ended.
+                    if (refreshToken) this.csrfService.assertValidForCookieAuth(req);
+                }
                 if (refreshToken) {
                     sessionEnded = await this.authService.logoutByRefreshToken(refreshToken);
                 }
