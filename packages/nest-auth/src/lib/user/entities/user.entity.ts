@@ -63,6 +63,13 @@ export class NestAuthUser extends BaseEntity {
     @Column({ default: false })
     mustChangePassword: boolean;
 
+    /**
+     * When the password was last set (signup, change, reset, admin-set, invite).
+     * Null for accounts without a password, and for passwords set before 2.22.0.
+     */
+    @Column({ nullable: true })
+    passwordChangedAt?: Date;
+
     @Column({ type: 'simple-json', nullable: true, default: '{}' })
     metadata?: Record<string, any>;
 
@@ -221,7 +228,9 @@ export class NestAuthUser extends BaseEntity {
     async updateEmail(newEmail: string, manager?: EntityManager): Promise<void> {
         const normalized = newEmail ? newEmail.toLowerCase().trim() : null;
         const previousEmail = this.email?.toLowerCase().trim() ?? null;
-        this.email = normalized ?? undefined;
+        // `null`, not `undefined`: TypeORM skips undefined, which left the old
+        // address in the column (and taken) after the identity was removed.
+        this.email = normalized as any;
         if (previousEmail !== normalized) {
             this.emailVerifiedAt = null;
         }
@@ -243,7 +252,9 @@ export class NestAuthUser extends BaseEntity {
                 await identityRepo.remove(identity);
             }
         }
-        await userRepo.save(this);
+        // Only these two columns: saving the whole entity wrote back whatever
+        // else had changed since this object was read.
+        await userRepo.update({ id: this.id }, { email: this.email ?? null, emailVerifiedAt: this.emailVerifiedAt ?? null } as any);
     }
 
     /**
@@ -254,7 +265,7 @@ export class NestAuthUser extends BaseEntity {
     async updatePhone(newPhone: string | null | undefined, manager?: EntityManager): Promise<void> {
         const value = normalizedPhone(newPhone);
         const previousPhone = normalizedPhone(this.phone) ?? null;
-        this.phone = value ?? undefined;
+        this.phone = (value ?? null) as any;
         if (previousPhone !== value) {
             this.phoneVerifiedAt = null;
         }
@@ -276,7 +287,7 @@ export class NestAuthUser extends BaseEntity {
                 await identityRepo.remove(identity);
             }
         }
-        await userRepo.save(this);
+        await userRepo.update({ id: this.id }, { phone: this.phone ?? null, phoneVerifiedAt: this.phoneVerifiedAt ?? null } as any);
     }
 
     async validatePassword(password: string): Promise<boolean> {
@@ -311,6 +322,13 @@ export class NestAuthUser extends BaseEntity {
     }
 
     async setPassword(password: string): Promise<void> {
+        await this.hashPassword(password);
+        // Every flow that sets a password ends here (signup, change, reset,
+        // admin-set, invite), and saves the entity afterwards.
+        this.passwordChangedAt = new Date();
+    }
+
+    private async hashPassword(password: string): Promise<void> {
         // Enforce the (opt-in) password policy here so every path — signup,
         // change, reset, admin-set — is covered uniformly and can't be bypassed.
         await assertPasswordPolicy(password, { email: this.email });

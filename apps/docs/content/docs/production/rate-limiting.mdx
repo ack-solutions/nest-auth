@@ -54,6 +54,16 @@ export class LookupController {
 }
 ```
 
+**What a request is counted by.** Its IP, and an identifier: the email / phone in the body, else the signed-in user (2.22.0; before that, signed-in requests without an email in the body shared the IP's count). A route can name its own key (2.22.0), which is how to limit a public `GET` that has no body:
+
+```ts
+@Get('check-code')
+@RateLimit('lookup', { key: (req) => req.query.code as string })
+checkCode(@Query('code') code: string) { /* ... */ }
+```
+
+When the function returns nothing, the default applies. A custom `store` may be a plain object or a class instance.
+
 Every `@RateLimit` name is checked at boot: a name that is neither built-in nor declared in `buckets` (a typo, or a config entry missing `windowMs`/`max`) stops the app from starting, even when `enabled` is `false`. Before 2.15 such a name left the route unthrottled without an error.
 
 ## Built-in soft lockout (`security.lockout`)

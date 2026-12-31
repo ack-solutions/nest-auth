@@ -170,6 +170,11 @@ export class NestAuthModule {
     if (options.session?.store && merged.session) {
       merged.session.store = options.session.store;
     }
+    // ...and for a rate-limit store given as a class instance: its
+    // `increment` lives on the prototype and was lost in the clone (#51).
+    if (options.security?.rateLimit?.store && merged.security?.rateLimit) {
+      merged.security.rateLimit.store = options.security.rateLimit.store;
+    }
 
     // Same reasoning for a caller-supplied ioredis client: the deep-merge
     // rebuilds the instance as a plain object and every command method

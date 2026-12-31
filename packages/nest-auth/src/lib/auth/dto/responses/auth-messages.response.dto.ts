@@ -1,9 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IMessageResponse } from '@ackplus/nest-auth-contracts';
 
 export class NestAuthLogoutResponseDto implements IMessageResponse {
     @ApiProperty({ description: 'Response message', example: 'Logged out successfully' })
     message: string;
+
+    @ApiPropertyOptional({ description: '`true` when a session was ended on the server. `false` when the request carried no valid access or refresh token, so there was nothing to end.', example: true })
+    sessionEnded?: boolean;
 }
 
 export class NestAuthLogoutAllResponseDto implements IMessageResponse {

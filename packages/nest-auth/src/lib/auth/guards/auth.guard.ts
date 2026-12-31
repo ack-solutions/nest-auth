@@ -184,6 +184,13 @@ export class NestAuthAuthGuard implements CanActivate {
      * guarded route gets `403` — `EMAIL_NOT_VERIFIED` for the email policy (as
      * before), `VERIFICATION_REQUIRED` otherwise — with the `verification` state.
      */
+    /** The 403 message: the detailed one, or a plain one (`authorization.plainForbiddenMessage`) with the detail logged. */
+    private forbiddenMessage(detail: string): string {
+        if (this.authConfigService.getConfig().authorization?.plainForbiddenMessage !== true) return detail;
+        this.debugLogger.warn(detail, 'AuthGuard');
+        return 'You do not have permission to do this.';
+    }
+
     private checkEmailVerified(context: ExecutionContext, request: any): void {
         const resolved = verificationPolicyOf(this.authConfigService.getConfig());
         if (resolved.policy === 'none') return;
@@ -877,7 +884,7 @@ export class NestAuthAuthGuard implements CanActivate {
             );
             if (userGuards.length === 0 || !userGuards.includes(requiredGuard)) {
                 throw new ForbiddenException({
-                    message: `Access denied: Guard mismatch. Required: ${requiredGuard}, Found: ${userGuards.length > 0 ? userGuards.join(', ') : 'none'}`,
+                    message: this.forbiddenMessage(`Access denied: Guard mismatch. Required: ${requiredGuard}, Found: ${userGuards.length > 0 ? userGuards.join(', ') : 'none'}`),
                     code: ERROR_CODES.GUARD_MISMATCH,
                 });
             }
@@ -898,7 +905,7 @@ export class NestAuthAuthGuard implements CanActivate {
         if (!hasAllRoles) {
             const missingRoles = requiredRoles.filter(role => !userRoleNames.includes(role));
             throw new ForbiddenException({
-                message: `Access denied: Missing required roles: ${missingRoles.join(', ')}`,
+                message: this.forbiddenMessage(`Access denied: Missing required roles: ${missingRoles.join(', ')}`),
                 code: ERROR_CODES.MISSING_REQUIRED_ROLES,
             });
         }
@@ -951,7 +958,7 @@ export class NestAuthAuthGuard implements CanActivate {
                 ? `Access denied: Missing required permissions: ${missing.join(', ')}`
                 : `Access denied: Requires at least one of: ${requiredPermissions.join(', ')}`;
             throw new ForbiddenException({
-                message,
+                message: this.forbiddenMessage(message),
                 code: ERROR_CODES.MISSING_REQUIRED_PERMISSIONS,
             });
         }

@@ -1214,7 +1214,7 @@ export class AuthService {
         
         const verification = verificationStateOf(config, user);
         return {
-            ...pick(user, ['id', 'email', 'phone', 'emailVerifiedAt', 'phoneVerifiedAt','isMfaEnabled', 'metadata', 'mustChangePassword']),
+            ...pick(user, ['id', 'email', 'phone', 'emailVerifiedAt', 'phoneVerifiedAt','isMfaEnabled', 'metadata', 'mustChangePassword', 'passwordChangedAt']),
             ...(serializedUser || {}),
             roles: userRoles,
             permissions,
@@ -1555,6 +1555,11 @@ export class AuthService {
     // These remain as thin facades so the public AuthService API is unchanged.
     async logout(logoutType: 'user' | 'admin' | 'system' = 'user', reason?: string) {
         return this.logoutService.logout(logoutType, reason);
+    }
+
+    /** End the session a refresh token belongs to (a logout after the access token expired). */
+    async logoutByRefreshToken(refreshToken: string): Promise<boolean> {
+        return this.logoutService.logoutByRefreshToken(refreshToken);
     }
 
     async logoutAll(userId: string, logoutType: 'user' | 'admin' | 'system' = 'user', reason?: string) {

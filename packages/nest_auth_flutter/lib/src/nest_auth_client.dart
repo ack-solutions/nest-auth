@@ -340,7 +340,12 @@ class NestAuthClient {
   /// tokens regardless.
   Future<void> logout() async {
     try {
-      await _send('POST', _logoutPath, body: {}, auth: true);
+      // The refresh token goes too: with an expired access token the server
+      // finds no user, and the refresh token still names the session to end.
+      final refreshToken = await storage.read(_refreshKey);
+      await _send('POST', _logoutPath,
+          body: {if (refreshToken != null) 'refreshToken': refreshToken},
+          auth: true);
     } catch (_) {
       // Ignore — we still clear local state below.
     }

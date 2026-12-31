@@ -50,7 +50,9 @@ export function useAuthStatus(): AuthStatusResult {
 
     return {
         status: context.status,
-        isLoading: context.status === 'loading' || context.isLoadingSessionData,
+        // Same rule as the provider's `isLoading`: a background profile read
+        // counts only while no profile is there yet (#48).
+        isLoading: context.isLoading,
         isAuthenticated: context.status === 'authenticated',
         isUnauthenticated: context.status === 'unauthenticated',
         isUnknown: context.status === 'unknown',

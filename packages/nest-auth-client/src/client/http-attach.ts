@@ -183,6 +183,20 @@ function isAdapterRequest(config: unknown): boolean {
  * {@link AuthHeaderProvider}. Pass a manager to have the shared instance follow
  * the active account automatically (no re-attach on switch).
  */
+/**
+ * Add headers to an axios config's headers without replacing the object.
+ * Axios 1.x passes an `AxiosHeaders` instance; spreading it into a plain object
+ * dropped its methods, so a later interceptor calling `config.headers.has()` or
+ * `.set()` threw. Set on the instance when there is one.
+ */
+function withHeaders(existing: any, added: Record<string, string>): any {
+  if (existing && typeof existing.set === 'function') {
+    for (const [name, value] of Object.entries(added)) existing.set(name, value);
+    return existing;
+  }
+  return { ...(existing ?? {}), ...added };
+}
+
 export function attachToAxios(
   client: AuthHeaderProvider,
   instance: AxiosLikeInstance,
@@ -198,7 +212,7 @@ export function attachToAxios(
 
     // Async path — handles the very first request when mirror isn't warm yet
     const headers = await client.getAuthHeaders(opts);
-    config.headers = { ...(config.headers ?? {}), ...headers };
+    config.headers = withHeaders(config.headers, headers);
 
     if (client.shouldSendCookies()) {
       config.withCredentials = true;
@@ -237,7 +251,7 @@ export function attachToAxios(
       }
 
       const newHeaders = await client.getAuthHeaders(opts);
-      cfg.headers = { ...(cfg.headers ?? {}), ...newHeaders };
+      cfg.headers = withHeaders(cfg.headers, newHeaders);
       return instance.request(cfg);
     },
   );

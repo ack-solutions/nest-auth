@@ -495,7 +495,7 @@ export class SessionManagerService {
         userAccess: NestAuthUserAccess,
         extraData: { isMfaVerified?: boolean; tenantId?: string | null; isPlatformAccess?: boolean; platformAccess?: NestAuthPlatformAccess } = {}
     ): Promise<NestAuthSession> {
-        const { deviceName, ipAddress, browser } = RequestContext.getDeviceInfo();
+        const { deviceName, ipAddress, browser, userAgent } = RequestContext.getDeviceInfo();
         const { isMfaVerified = false, tenantId = null, isPlatformAccess } = extraData;
 
         if (!user) {
@@ -536,9 +536,11 @@ export class SessionManagerService {
         return await this.createSession({
             userId: user.id,
             data: sessionData,
-            userAgent: [browser, deviceName].join(' - '),
+            // The request's own User-Agent. (Before 2.22.0 this held "Browser - OS".)
+            userAgent: userAgent || [browser, deviceName].join(' - '),
             ipAddress,
-            deviceName,
+            // A short label for lists: "Chrome - Mac".
+            deviceName: [browser, deviceName].filter((x) => x && x !== 'unknown').join(' - ') || deviceName,
         });
     }
 

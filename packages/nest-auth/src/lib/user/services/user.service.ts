@@ -710,6 +710,9 @@ export class UserService {
                 NestAuthEvents.USER_DELETED,
                 new UserDeletedEvent({
                     user: snapshot,
+                    // The caller's transaction is still open: listeners must not
+                    // touch this user's rows on another connection (see #39).
+                    ...(manager ? { inTransaction: true } : {}),
                 })
             );
 

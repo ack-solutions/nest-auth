@@ -11,6 +11,13 @@ import { useVerification } from '../hooks/use-verification';
 import { decideVerificationGuard } from './guard-decision';
 
 export interface RequireVerificationProps {
+    /**
+     * Shown while the session state is `unknown`: the server could not be
+     * reached, so nobody knows whether the visitor is signed in. Use it to say
+     * so and offer a retry (`useNestAuth().verifySession`). Defaults to
+     * `loadingFallback`.
+     */
+    unknownFallback?: React.ReactNode;
     /** Content for a user who has nothing left to verify. */
     children: React.ReactNode;
     /** Your verification screen (read `useVerification()` inside it). */
@@ -38,6 +45,7 @@ export function RequireVerification({
     children,
     fallback = null,
     loadingFallback = null,
+    unknownFallback,
     onVerificationRequired,
 }: RequireVerificationProps): React.ReactElement | null {
     const { status, isLoading } = useAuthStatus();
@@ -48,7 +56,7 @@ export function RequireVerification({
         if (fireCallback && onVerificationRequired) onVerificationRequired();
     }, [fireCallback, onVerificationRequired]);
 
-    if (outcome === 'loading') return <>{loadingFallback}</>;
+    if (outcome === 'loading') return <>{status === 'unknown' && unknownFallback !== undefined ? unknownFallback : loadingFallback}</>;
     if (outcome === 'deny') return <>{fallback}</>;
     return <>{children}</>;
 }

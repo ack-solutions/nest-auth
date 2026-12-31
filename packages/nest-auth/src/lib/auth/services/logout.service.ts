@@ -1,3 +1,4 @@
+import { JwtService } from '../../core/services/jwt.service';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,6 +24,7 @@ export class LogoutService {
         private readonly userRepository: Repository<NestAuthUser>,
         private readonly sessionManager: SessionManagerService,
         private readonly eventEmitter: EventEmitter2,
+        private readonly jwtService: JwtService,
     ) {}
 
     /**
@@ -48,6 +50,40 @@ export class LogoutService {
             await this.sessionManager.revokeSession(session.id, 'logout');
         }
 
+        return true;
+    }
+
+    /**
+     * End the session a refresh token belongs to. For a logout whose access
+     * token has already expired: the caller still proves the session with its
+     * refresh token. Returns `false` when the token is not a valid refresh token
+     * or its session is already gone. Holding the refresh token is what lets a
+     * client renew the session, so it is enough to end it.
+     */
+    async logoutByRefreshToken(refreshToken: string, logoutType: LogoutType = 'user', reason?: string): Promise<boolean> {
+        if (typeof refreshToken !== 'string' || !refreshToken) return false;
+        let payload: any;
+        try {
+            payload = await this.jwtService.verifyToken(refreshToken);
+        } catch {
+            return false;
+        }
+        if (payload?.type !== 'refresh' || !payload.sessionId) return false;
+        const session = await this.sessionManager.getSession(payload.sessionId).catch(() => null);
+        if (!session?.id || (payload.sub && session.userId && payload.sub !== session.userId)) return false;
+
+        const user = await this.userRepository.findOne({ where: { id: session.userId } });
+        await this.eventEmitter.emitAsync(
+            NestAuthEvents.LOGGED_OUT,
+            new LoggedOutEvent({
+                user: user as NestAuthUser,
+                tenantId: (session.data as any)?.tenantId,
+                session: session as any,
+                logoutType,
+                reason,
+            }),
+        );
+        await this.sessionManager.revokeSession(session.id, 'logout');
         return true;
     }
 

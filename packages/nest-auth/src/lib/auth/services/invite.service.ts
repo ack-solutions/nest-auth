@@ -416,6 +416,7 @@ export class InviteService {
             if (needsPassword) {
                 await user.setPassword(password!);
                 patch.passwordHash = user.passwordHash;
+                patch.passwordChangedAt = user.passwordChangedAt;
             }
             if (Object.keys(patch).length) {
                 user = await this.userService.updateUser(user.id!, patch);

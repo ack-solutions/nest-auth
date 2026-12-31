@@ -13,6 +13,13 @@ import { decideGuestGuard } from './guard-decision';
  * Props for GuestGuard component
  */
 export interface GuestGuardProps {
+    /**
+     * Shown while the session state is `unknown`: the server could not be
+     * reached, so nobody knows whether the visitor is signed in. Use it to say
+     * so and offer a retry (`useNestAuth().verifySession`). Defaults to
+     * `loadingFallback`.
+     */
+    unknownFallback?: React.ReactNode;
     /** Content to render when unauthenticated (guest) */
     children: React.ReactNode;
     /** Content to render while loading */
@@ -57,6 +64,7 @@ export interface GuestGuardProps {
 export function GuestGuard({
     children,
     loadingFallback = null,
+    unknownFallback,
     fallback = null,
     onAuthenticated,
     allowWhenAddingAccount = false,
@@ -75,6 +83,7 @@ export function GuestGuard({
     // Loading, or UNKNOWN (couldn't determine) — render the neutral loading state
     // rather than flashing the login form at a possibly-authenticated user.
     if (outcome === 'loading') {
+        if (status === 'unknown' && unknownFallback !== undefined) return React.createElement(React.Fragment, null, unknownFallback);
         if (isLoading && loadingFallback == null) warnAuthStillLoading();
         return React.createElement(React.Fragment, null, loadingFallback);
     }

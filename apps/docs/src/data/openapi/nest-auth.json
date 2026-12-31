@@ -869,6 +869,16 @@
       "post": {
         "operationId": "AuthController_logout",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NestAuthRefreshTokenRequestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -6208,6 +6218,11 @@
             "type": "string",
             "description": "Response message",
             "example": "Logged out successfully"
+          },
+          "sessionEnded": {
+            "type": "boolean",
+            "description": "`true` when a session was ended on the server. `false` when the request carried no valid access or refresh token, so there was nothing to end.",
+            "example": true
           }
         },
         "required": [

@@ -602,6 +602,15 @@ export class AccountManager implements IAccountSwitcher {
         };
     }
 
+    /**
+     * The `AuthClient` of one stored account (not only the active one), or
+     * `null` when there is no such account. For work on a specific account:
+     * reading its profile, signing just that one out, changing its password.
+     */
+    getAccountClient(accountId: string): AuthClient | null {
+        return this.getClient(accountId);
+    }
+
     private getClient(accountId: string): AuthClient | null {
         const acct = this.index.accounts.find((a) => a.accountId === accountId);
         if (!acct) return null;

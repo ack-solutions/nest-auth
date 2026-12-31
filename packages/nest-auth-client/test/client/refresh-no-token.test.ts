@@ -56,6 +56,8 @@ describe('refresh with no stored token → definitive, no doomed request', () =>
     const client = newClient();
     await expect(client.verifySession()).resolves.toMatchObject({ valid: false });
     expect(refreshHits).toBe(0); // the refresh was short-circuited
-    expect(verifyHits).toBeGreaterThanOrEqual(1); // it did try to verify
+    // No token at all means no session: a definite answer, with no request,
+    // so it also holds when the server cannot be reached (#49).
+    expect(verifyHits).toBe(0);
   });
 });

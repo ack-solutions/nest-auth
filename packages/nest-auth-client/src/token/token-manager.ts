@@ -259,6 +259,26 @@ export class TokenManager {
     /**
      * Get both tokens
      */
+    /**
+     * Read both tokens from storage again and replace the in-memory copy.
+     *
+     * Each tab keeps its tokens in memory from its start. Another tab of the
+     * same browser can renew them in the meantime, so before a tab renews it
+     * must look at storage, not at its own copy: sending the old refresh token
+     * looks like token theft to the server, which then ends the session for
+     * every tab. Header mode only; a no-op in cookie mode.
+     */
+    async reloadFromStorage(): Promise<TokenPair | null> {
+        if (this.mode === 'cookie') return null;
+        const [access, refresh] = await Promise.all([
+            Promise.resolve(this.storage.get(STORAGE_KEYS.ACCESS_TOKEN)),
+            Promise.resolve(this.storage.get(STORAGE_KEYS.REFRESH_TOKEN)),
+        ]);
+        this.accessTokenMirror = access ?? null;
+        this.refreshTokenMirror = refresh ?? null;
+        return access && refresh ? { accessToken: access, refreshToken: refresh } : null;
+    }
+
     async getTokens(): Promise<TokenPair | null> {
         const accessToken = await this.getAccessToken();
         const refreshToken = await this.getRefreshToken();

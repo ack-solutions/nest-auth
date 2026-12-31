@@ -129,6 +129,12 @@ export class AuthConfigService {
         const explicitRedisClient = (options.session as any)?.redis?.client;
         const mergedOptions = deepmerge(this.defaultOptions, options, { clone: false });
 
+        // The same for a rate-limit store given as a class instance (#51).
+        const explicitRateLimitStore = options.security?.rateLimit?.store;
+        if (explicitRateLimitStore && mergedOptions.security?.rateLimit) {
+            mergedOptions.security.rateLimit.store = explicitRateLimitStore;
+        }
+
         if (explicitRedisClient) {
             const session = mergedOptions.session as any;
             session.redis = { ...(session.redis ?? {}), client: explicitRedisClient };

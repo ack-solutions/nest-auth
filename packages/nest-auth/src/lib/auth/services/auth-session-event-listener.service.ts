@@ -9,6 +9,7 @@ import { DebugLoggerService } from '../../core/services/debug-logger.service';
 import { NestAuthCacheService } from '../../core/services/nest-auth-cache.service';
 import { AuthConfigService } from '../../core/services/auth-config.service';
 import { RequestContext } from '../../request-context/request-context';
+import { User2faEnabledEvent } from '../events/user-2fa-enabled.event';
 
 /**
  * Listens to user events and manages session validity.
@@ -36,6 +37,17 @@ export class AuthSessionEventListener {
     @OnEvent(NestAuthEvents.USER_DELETED)
     async handleUserDeleted(event: UserDeletedEvent) {
         const { user } = event.payload;
+        // Deleted inside a caller's transaction (`deleteUser(id, manager)`): that
+        // transaction is still open and holds the user's session rows through the
+        // cascade. Deleting them here on another connection would wait for the
+        // transaction, which waits for this listener. Leave them: the cascade
+        // removes them on commit, and on rollback they are rightly still there.
+        // The guard refuses a session whose user is gone either way.
+        if (event.payload.inTransaction) {
+            this.debugLogger.info('User deleted in a caller transaction. Sessions go with the cascade on commit.', 'AuthSessionEventListener', { userId: user.id });
+            await this.cache?.invalidateUser?.(user.id);
+            return;
+        }
         this.debugLogger.info('User deleted. Revoking all sessions.', 'AuthSessionEventListener', { userId: user.id });
         await this.sessionManager.revokeAllUserSessions(user.id, 'user_deactivated');
     }
@@ -64,6 +76,17 @@ export class AuthSessionEventListener {
         if (!userId) return;
         const current = RequestContext.currentSession();
         const currentId = current?.userId === userId ? current?.id : undefined;
+        // The session that turned MFA on signed in while MFA was off, so it has
+        // no second factor recorded. Its next token would say "MFA on, not
+        // given" and every request would answer 401 MFA_REQUIRED. It is the
+        // session that just set MFA up: record it as verified.
+        if (currentId && event instanceof User2faEnabledEvent && current?.data?.isMfaVerified !== true) {
+            try {
+                await this.sessionManager.updateSession(currentId, { data: { ...(current!.data ?? {}), isMfaVerified: true } as any });
+            } catch (error) {
+                this.debugLogger.warn('Could not mark the current session MFA-verified', 'AuthSessionEventListener', { userId });
+            }
+        }
         this.debugLogger.info('MFA changed. Revoking other sessions.', 'AuthSessionEventListener', { userId });
         if (currentId) {
             await this.sessionManager.revokeOtherSessions(userId, currentId, 'mfa_change');

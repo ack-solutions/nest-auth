@@ -1,4 +1,6 @@
-import { Equal, Repository } from 'typeorm';
+import { Equal, In, Repository } from 'typeorm';
+import { NestAuthPlatformAccess } from '../../user/entities/platform-access.entity';
+import { RequestContext } from '../../request-context/request-context';
 import { NestAuthUser } from '../../user/entities/user.entity';
 import { NestAuthIdentity } from '../../user/entities/identity.entity';
 import { AuthConfigService } from '../services/auth-config.service';
@@ -164,10 +166,37 @@ export abstract class BaseAuthProvider {
         });
     }
 
+    /** `true` when this request is a platform login (`platformAccess.validate`). */
+    private async isPlatformLogin(): Promise<boolean> {
+        const platform = AuthConfigService.getOptions()?.platformAccess;
+        if (platform?.enabled !== true || typeof platform.validate !== 'function') return false;
+        try {
+            return (await platform.validate(RequestContext.currentRequest() as any)) === true;
+        } catch {
+            return false;
+        }
+    }
+
     /**
      * Find an existing identity for a provider
      */
     async findIdentity(providerId: string, tenantId?: string): Promise<NestAuthIdentity | null> {
+        // A platform login names no tenant. In ISOLATED mode the same email can
+        // also belong to tenant accounts, and a plain lookup returns any one of
+        // them: the platform user was then refused, or checked against another
+        // account's password. Look only among users that hold platform access.
+        if (!tenantId && (await this.isPlatformLogin())) {
+            const candidates = await this.authIdentityRepository.find({
+                where: { provider: this.providerName, providerId },
+                relations: ['user'],
+            });
+            if (candidates.length <= 1) return candidates[0] ?? null;
+            const platformUserIds = new Set(
+                (await NestAuthPlatformAccess.find({ where: { userId: In(candidates.map((c) => c.userId)) }, select: ['id', 'userId'] }))
+                    .map((a) => a.userId),
+            );
+            return candidates.find((c) => platformUserIds.has(c.userId)) ?? candidates[0];
+        }
         return this.authIdentityRepository.findOne({
             where: {
                 provider: this.providerName,

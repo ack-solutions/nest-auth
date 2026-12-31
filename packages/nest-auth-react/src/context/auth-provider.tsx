@@ -35,6 +35,7 @@ import {
     IPasswordlessLoginRequest,
 } from '@ackplus/nest-auth-client';
 import { AuthContext, AuthContextValue } from './auth-context';
+import { isAuthLoading } from '../guards/guard-decision';
 import { decideVerifyOutcome, verifyOutcomeFromResult, verifyOutcomeFromError, type VerifyOutcome } from './verify-outcome';
 
 /**
@@ -630,7 +631,12 @@ export function AuthProvider({
         sessionData,
         session,
         error,
-        isLoading: status === 'loading' || sessionDataLoading,
+        // A background profile read (every token renewal does one) is "loading"
+        // only while there is no profile yet. Otherwise the guards swapped the
+        // page for the loading fallback at each renewal, and an open form or
+        // dialog was unmounted and lost (#48). `isLoadingSessionData` still
+        // reports every read.
+        isLoading: isAuthLoading(status, sessionDataLoading, !!sessionData),
         isLoadingSessionData: sessionDataLoading,
         isAuthenticated: status === 'authenticated',
         client,

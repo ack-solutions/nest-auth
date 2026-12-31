@@ -22,6 +22,7 @@ Renders children only when the user is authenticated.
 | Prop | Default |
 |---|---|
 | `loadingFallback` | `null` (renders nothing while auth is initializing) |
+| `unknownFallback` | *(2.22.0)* `loadingFallback`. Shown while the status is `unknown`: the server could not be reached. Use it to say so and offer a retry (`useNestAuth().verifySession`). Every guard takes it. |
 | `fallback` | `null` (renders nothing when unauthenticated) |
 | `onUnauthenticated` | (none) |
 

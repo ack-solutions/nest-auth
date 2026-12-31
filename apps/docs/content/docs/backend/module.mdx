@@ -214,6 +214,7 @@ roleGuards?: string[];                              // default: ['web']
 authorization?: {
   resolveRoles?:       (user) => Promise<string[]>;
   resolvePermissions?: (user, roles) => Promise<string[]>;
+  plainForbiddenMessage?: boolean;       // default: false — 403s don't name the missing role / permission (2.22.0)
   liveSessionRoles?: boolean | { ttl?: number | string }; // default: true — see hooks reference
 };
 ```

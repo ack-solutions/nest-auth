@@ -441,11 +441,26 @@ export class AuthController {
     @SkipMustChangePassword()
     @SkipEmailVerification()
     @Auth(true)
-    async logout(@Res({ passthrough: true }) res: Response, @Req() req: Request): Promise<NestAuthLogoutResponseDto> {
-        // Try safe logout if user is present
+    async logout(
+        @Res({ passthrough: true }) res: Response,
+        @Req() req: Request,
+        @Body() input?: NestAuthRefreshTokenRequestDto,
+    ): Promise<NestAuthLogoutResponseDto> {
+        // `sessionEnded` says whether a session was really ended on the server.
+        let sessionEnded = false;
         try {
             if ((req as any).user) {
                 await this.authService.logout();
+                sessionEnded = true;
+            } else {
+                // The access token is missing or expired, so the guard found no
+                // user. The refresh token (body, or cookie) still names the
+                // session: end it, instead of answering "logged out" while the
+                // session lives on until its refresh token runs out.
+                const refreshToken = input?.refreshToken || this.refreshTokenFromCookies(req);
+                if (refreshToken) {
+                    sessionEnded = await this.authService.logoutByRefreshToken(refreshToken);
+                }
             }
         } catch (e) {
             // Ignore session revocation errors if user not found/invalid
@@ -461,7 +476,17 @@ export class AuthController {
         res.clearCookie(ACCESS_TOKEN_COOKIE_NAME, { path: '/' });
         res.clearCookie(REFRESH_TOKEN_COOKIE_NAME, { path: '/' });
 
-        return { message: 'Logged out successfully' };
+        return { message: 'Logged out successfully', sessionEnded };
+    }
+
+    /** The refresh token cookie of the active account (multi-account) or the plain one. */
+    private refreshTokenFromCookies(req: Request): string | undefined {
+        if (AuthConfigService.getOptions().session?.allowMultipleAccounts === true) {
+            const activeAccount = CookieHelper.get(req, ACTIVE_ACCOUNT_COOKIE_NAME);
+            const perAccount = activeAccount ? CookieHelper.get(req, accountRefreshCookieName(activeAccount)) : undefined;
+            if (perAccount) return perAccount;
+        }
+        return CookieHelper.get(req, REFRESH_TOKEN_COOKIE_NAME) || undefined;
     }
 
     /**
@@ -535,6 +560,7 @@ export class AuthController {
     @ApiResponse({ status: 200, description: 'Current user data' })
     @HttpCode(200)
     @Get('me')
+    @SkipMustChangePassword() // a restored session must be able to learn that a password has to be chosen
     @SkipEmailVerification()
     @SkipMfa()
     @UseGuards(NestAuthAuthGuard)

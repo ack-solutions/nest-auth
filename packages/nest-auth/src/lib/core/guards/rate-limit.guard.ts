@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { RateLimitService } from '../services/rate-limit.service';
 import { RATE_LIMIT_BUCKET_KEY } from '../../auth.constants';
 import { RateLimitBucketName } from '../interfaces/rate-limit.interface';
+import { RATE_LIMIT_KEY_FN } from '../decorators/rate-limit.decorator';
 
 /**
  * Request-scoped stamp of buckets already counted, so registering the guard
@@ -39,7 +40,11 @@ export class RateLimitGuard implements CanActivate {
         const counted: Set<string> = (request[COUNTED_BUCKETS] ??= new Set<string>());
         if (counted.has(bucket)) return true;
 
-        await this.rateLimit.enforce(bucket, request, http.getResponse());
+        const keyFn = this.reflector.getAllAndOverride<((req: any) => string | undefined | null) | undefined>(
+            RATE_LIMIT_KEY_FN,
+            [context.getHandler(), context.getClass()],
+        );
+        await this.rateLimit.enforce(bucket, request, http.getResponse(), keyFn);
         counted.add(bucket);
         return true;
     }

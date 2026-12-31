@@ -369,6 +369,14 @@ export interface IAccessKeyOptions {
 }
 
 export interface IAuthorizationHooks {
+    /**
+     * `true`: a refused request answers "You do not have permission to do
+     * this." instead of naming the missing role, permission or guard (e.g.
+     * "Requires at least one of: invoice.approve"). The `code` is unchanged, and
+     * the detail goes to the debug log. For apps that show the server's message
+     * to people. Default `false`.
+     */
+    plainForbiddenMessage?: boolean;
     /** Custom role resolution */
     resolveRoles?: (user: NestAuthUser) => Promise<string[]>;
     /** Custom permission resolution */

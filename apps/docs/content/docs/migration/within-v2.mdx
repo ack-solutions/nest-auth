@@ -9,6 +9,33 @@ Within the v2 line, upgrades are **additive and non-breaking** — new features 
 
 Whatever version you land on, keep **every** `@ackplus/nest-auth-*` package on the **same** version (plus `nest_auth_flutter` if you use it). Mixing versions — e.g. an old `-contracts` with a new core — is the only thing that reliably bites within v2.
 
+## 2.21.x → 2.22.0 — fixes and one new column
+
+Bug fixes from issues #37–#52. No code change is required.
+
+**Database: one new column.** `nest_auth_users.passwordChangedAt`, nullable, no default. `synchronize: true` adds it. With migrations, add it **before** deploying 2.22.0, because the user entity now reads and writes it:
+
+```sql
+ALTER TABLE nest_auth_users ADD COLUMN "passwordChangedAt" timestamp NULL;
+```
+
+(Use `datetime` on MySQL and SQLite, or generate the migration with `typeorm migration:generate`.) Existing passwords keep `NULL` until they are next changed.
+
+What behaves differently:
+
+| What changes | Before | After |
+| --- | --- | --- |
+| `session.userAgent` | "Chrome - Mac" | the `User-Agent` header as sent |
+| `session.deviceName` | "Mac" | "Chrome - Mac" |
+| `POST /auth/logout` with an expired access token | 200, session kept | ends the session when the refresh token is sent (the bundled clients send it); answers `sessionEnded` |
+| `GET /auth/me` with `mustChangePassword.enforce` | 403 | 200, with `mustChangePassword: true` |
+| React `isLoading` (and the guards) during a background profile read | `true`, children unmounted | `false` once a profile is shown; use `isLoadingSessionData` for the raw signal |
+| `verifySession()` with no stored token (header mode) | one request | no request, `{ valid: false }` |
+| `user.updateEmail()` / `updatePhone()` | saved the whole entity | update their own columns only |
+| `USER_DELETED` after `deleteUser(id, manager)` | listener revoked sessions (and could hang) | payload has `inTransaction: true`; sessions go with the cascade on commit |
+
+If you show `session.userAgent` in a "your devices" list, show `deviceName` instead, or parse the header yourself.
+
 ## 2.20.x → 2.21.0 — passkeys and invite records
 
 A feature release. **No code change is required, and nothing changes until you turn a new option on.** Bump every package to `2.21.0`.

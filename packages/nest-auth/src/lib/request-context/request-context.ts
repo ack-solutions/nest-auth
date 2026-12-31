@@ -98,11 +98,14 @@ export class RequestContext {
         return request ? request['session'] : null;
     }
 
-    public static getDeviceInfo(): { deviceName: string; ipAddress: string; browser: string } {
+    public static getDeviceInfo(): { deviceName: string; ipAddress: string; browser: string; userAgent: string } {
+        const header = this.currentRequest()?.headers?.['user-agent'];
         return {
             deviceName: this.getDeviceName(),
             ipAddress: this.getIpAddress(),
             browser: this.getBrowser(),
+            // The header as sent (bounded), so an app can show or parse it itself.
+            userAgent: typeof header === 'string' ? header.slice(0, 512) : '',
         };
     }
 
@@ -112,16 +115,20 @@ export class RequestContext {
             return 'Unknown Device';
         }
         const userAgent = request.headers['user-agent'] || 'unknown';
-        if (userAgent.includes('Windows')) {
+        // Order matters: an Android header also says "Linux", and an iPad one
+        // can say "Macintosh".
+        if (userAgent.includes('Android')) {
+            return 'Android';
+        } else if (userAgent.includes('iPhone') || userAgent.includes('iPad') || userAgent.includes('iPod')) {
+            return 'iOS';
+        } else if (userAgent.includes('Windows')) {
             return 'Windows';
         } else if (userAgent.includes('Macintosh')) {
             return 'Mac';
+        } else if (userAgent.includes('CrOS')) {
+            return 'ChromeOS';
         } else if (userAgent.includes('Linux')) {
             return 'Linux';
-        } else if (userAgent.includes('Android')) {
-            return 'Android';
-        } else if (userAgent.includes('iPhone') || userAgent.includes('iPad')) {
-            return 'iOS';
         }
         return 'Unknown Device';
     }
@@ -133,6 +140,13 @@ export class RequestContext {
         }
         const userAgent = request.headers['user-agent'] || 'unknown';
 
+        // Edge and Opera are built on Chromium and also say "Chrome": try them first.
+        if (userAgent.includes('Edg/') || userAgent.includes('EdgA/') || userAgent.includes('EdgiOS/') || userAgent.includes('Edge/')) {
+            return 'Edge';
+        }
+        if (userAgent.includes('OPR/') || userAgent.includes('Opera')) {
+            return 'Opera';
+        }
         // Chrome
         if (userAgent.includes('Chrome') && !userAgent.includes('Chromium')) {
             return 'Chrome';

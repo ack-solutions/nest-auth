@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { AuthStatus } from '@ackplus/nest-auth-client';
-import { decideAuthGuard, decideGuestGuard, decideAccessGuard, decideVerificationGuard } from '../../src/guards/guard-decision';
+import { decideAuthGuard, decideGuestGuard, decideAccessGuard, decideVerificationGuard, isAuthLoading } from '../../src/guards/guard-decision';
 
 const S = (status: AuthStatus, isLoading = false) => ({ status, isLoading });
 
@@ -77,5 +77,26 @@ describe('RequireVerification decision', () => {
     });
     it('signed out is not its concern (AuthGuard handles it)', () => {
         expect(decideVerificationGuard(S('unauthenticated'), true)).toEqual({ outcome: 'children', fireCallback: false });
+    });
+});
+
+describe('#48 a token renewal does not unmount the page', () => {
+    it('the first load and the first profile read are loading', () => {
+        expect(isAuthLoading('loading', false, false)).toBe(true);
+        expect(isAuthLoading('authenticated', true, false)).toBe(true);
+    });
+    it('a background profile read, with a profile already shown, is not', () => {
+        expect(isAuthLoading('authenticated', true, true)).toBe(false);
+        // So every guard keeps its children mounted through a renewal.
+        const state = S('authenticated', isAuthLoading('authenticated', true, true));
+        expect(decideAuthGuard(state).outcome).toBe('children');
+        expect(decideAccessGuard(state, true).outcome).toBe('children');
+        expect(decideVerificationGuard(state, false).outcome).toBe('children');
+    });
+    it('allowWhenAddingAccount keeps the guest form mounted even while loading', () => {
+        expect(decideGuestGuard(S('authenticated', true), true)).toEqual({ outcome: 'children', fireCallback: false });
+        expect(decideGuestGuard(S('loading', true), true)).toEqual({ outcome: 'children', fireCallback: false });
+        // Without it, loading still shows the fallback.
+        expect(decideGuestGuard(S('loading', true), false).outcome).toBe('loading');
     });
 });

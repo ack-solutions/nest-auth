@@ -13,6 +13,13 @@ import { decideAuthGuard } from './guard-decision';
  * Props for AuthGuard component
  */
 export interface AuthGuardProps {
+    /**
+     * Shown while the session state is `unknown`: the server could not be
+     * reached, so nobody knows whether the visitor is signed in. Use it to say
+     * so and offer a retry (`useNestAuth().verifySession`). Defaults to
+     * `loadingFallback`.
+     */
+    unknownFallback?: React.ReactNode;
     /** Content to render when authenticated */
     children: React.ReactNode;
     /** Content to render while loading */
@@ -57,6 +64,7 @@ export interface AuthGuardProps {
 export function AuthGuard({
     children,
     loadingFallback = null,
+    unknownFallback,
     fallback = null,
     onUnauthenticated,
 }: AuthGuardProps): React.ReactElement | null {
@@ -74,6 +82,7 @@ export function AuthGuard({
 
     // Loading, or UNKNOWN (couldn't determine) — render the neutral loading state.
     if (outcome === 'loading') {
+        if (status === 'unknown' && unknownFallback !== undefined) return React.createElement(React.Fragment, null, unknownFallback);
         if (isLoading && loadingFallback == null) warnAuthStillLoading();
         return React.createElement(React.Fragment, null, loadingFallback);
     }

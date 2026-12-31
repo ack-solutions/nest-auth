@@ -1,4 +1,5 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { JwtService } from './jwt.service';
 import { Request, Response } from 'express';
 import { AuthConfigService } from './auth-config.service';
 import {
@@ -8,7 +9,7 @@ import {
     RateLimitBucketName,
     RateLimitHit,
 } from '../interfaces/rate-limit.interface';
-import { ERROR_CODES } from '../../auth.constants';
+import { ACCESS_TOKEN_COOKIE_NAME, ERROR_CODES } from '../../auth.constants';
 
 /** Built-in per-bucket defaults (overridable via security.rateLimit.buckets). */
 export const DEFAULT_RATE_LIMIT_BUCKETS: Record<RateLimitBucket, RateLimitBucketConfig> = {
@@ -62,6 +63,8 @@ export class MemoryRateLimitStore implements IRateLimitStore {
 @Injectable()
 export class RateLimitService {
     private readonly memoryStore = new MemoryRateLimitStore();
+
+    constructor(@Optional() private readonly jwt?: JwtService) { }
 
     private cfg() {
         return AuthConfigService.getOptions().security?.rateLimit;
@@ -124,8 +127,8 @@ export class RateLimitService {
      * Enforce the limit for `bucket` on this request. No-op when disabled. Sets a
      * `Retry-After` header and throws 429 when the limit is exceeded.
      */
-    async enforce(bucket: RateLimitBucketName, req: Request, res?: Response): Promise<void> {
-        return this.enforceBucket(bucket, req, res, false);
+    async enforce(bucket: RateLimitBucketName, req: Request, res?: Response, key?: (req: any) => string | undefined | null): Promise<void> {
+        return this.enforceBucket(bucket, req, res, false, key);
     }
 
     /**
@@ -139,7 +142,10 @@ export class RateLimitService {
         return this.enforceBucket(bucket, req, res, true);
     }
 
-    private async enforceBucket(bucket: RateLimitBucketName, req: Request, res: Response | undefined, force: boolean): Promise<void> {
+    private async enforceBucket(
+        bucket: RateLimitBucketName, req: Request, res: Response | undefined, force: boolean,
+        key?: (req: any) => string | undefined | null,
+    ): Promise<void> {
         if (!force && !this.isEnabled()) return;
 
         const { windowMs, max } = this.bucketConfig(bucket);
@@ -147,7 +153,7 @@ export class RateLimitService {
 
         const keyBy = this.cfg()?.keyBy ?? 'both';
         const ip = this.clientIp(req);
-        const identifier = this.identifier(req);
+        const identifier = await this.identifier(req, key);
 
         const keys: string[] = [];
         if (keyBy === 'ip' || keyBy === 'both') keys.push(`${bucket}:ip:${ip}`);
@@ -177,15 +183,50 @@ export class RateLimitService {
         return (req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') as string;
     }
 
-    /** Best-effort target identifier (account) from the raw request body. */
-    private identifier(req: Request): string | undefined {
+    /**
+     * What to count the request by, besides the IP:
+     * 1. the route's own key (`@RateLimit(bucket, { key })`);
+     * 2. the account named in the body (email / phone / identifier);
+     * 3. the signed-in user, or the user of a `verificationToken`.
+     *
+     * (3) is for routes whose body names nobody: MFA verify, a signed-in
+     * verify-email. Without it they were counted by IP alone, and behind a
+     * proxy that is one count for everybody. The token's signature is checked
+     * first: an unverified `sub` would let a caller invent a new counter per
+     * request.
+     */
+    private async identifier(req: Request, key?: (req: any) => string | undefined | null): Promise<string | undefined> {
+        const clean = (raw: unknown) => (typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase().slice(0, 256) : undefined);
+        if (typeof key === 'function') {
+            let own: unknown;
+            try { own = key(req); } catch { own = undefined; }
+            const named = clean(own);
+            if (named) return `key:${named}`;
+        }
         const b: any = (req as any).body ?? {};
-        const raw =
-            b.credentials?.email ??
-            b.credentials?.phone ??
-            b.email ??
-            b.phone ??
-            b.identifier;
-        return typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase() : undefined;
+        const fromBody = clean(b.credentials?.email ?? b.credentials?.phone ?? b.email ?? b.phone ?? b.identifier);
+        if (fromBody) return fromBody;
+        return this.userOf(req, b);
+    }
+
+    private async userOf(req: Request, body: any): Promise<string | undefined> {
+        const known = (req as any).user?.id ?? (req as any).session?.userId;
+        if (typeof known === 'string' && known) return `user:${known}`;
+        if (!this.jwt) return undefined;
+        const header = req.headers?.authorization;
+        const bearer = typeof header === 'string' && /^Bearer\s+/i.test(header) ? header.replace(/^Bearer\s+/i, '').trim() : undefined;
+        const cookie = (req as any).cookies?.[ACCESS_TOKEN_COOKIE_NAME];
+        for (const token of [bearer, typeof cookie === 'string' ? cookie : undefined]) {
+            if (!token) continue;
+            try {
+                const payload: any = await this.jwt.verifyToken(token);
+                if (typeof payload?.sub === 'string' && payload.sub) return `user:${payload.sub}`;
+            } catch { /* expired or forged: no user */ }
+        }
+        if (typeof body?.verificationToken === 'string' && body.verificationToken) {
+            const claims = await this.jwt.verifyPurposeToken<{ sub?: string }>(body.verificationToken, 'contact-verification');
+            if (typeof claims?.sub === 'string' && claims.sub) return `user:${claims.sub}`;
+        }
+        return undefined;
     }
 }

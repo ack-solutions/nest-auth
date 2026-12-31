@@ -844,7 +844,12 @@ export class AuthClient {
         const endpoint = this.getEndpoint('logout');
 
         try {
-            await this.request<IMessageResponse>('POST', endpoint, undefined, { ...options, skipRefresh: true });
+            // Send the refresh token too (header mode; in cookie mode the cookie
+            // goes by itself). With an expired access token the server finds no
+            // user, and would answer 200 while the session lived on; the refresh
+            // token still names the session, so the server can end it.
+            const refreshToken = this.tokenManager.isHeaderMode() ? await this.tokenManager.getRefreshToken() : null;
+            await this.request<IMessageResponse>('POST', endpoint, refreshToken ? { refreshToken } : undefined, { ...options, skipRefresh: true });
         } catch (error) {
             // Ignore logout errors - we'll clear local state anyway
             this.log('debug', 'Logout API call failed (state will be cleared anyway)', error);
@@ -889,7 +894,10 @@ export class AuthClient {
             // Another tab may have refreshed while we waited for the lock — reuse
             // its fresh tokens instead of replaying our now-stale one.
             if (usingStoredToken) {
-                const current = await this.tokenManager.getTokens();
+                // From STORAGE, not this tab's in-memory copy: a tab left idle
+                // while another one renewed still holds the replaced token, and
+                // sending that one makes the server end the session everywhere.
+                const current = await this.tokenManager.reloadFromStorage();
                 if (current?.refreshToken && current.refreshToken !== tokenBefore) {
                     this.events.emit('tokenRefreshed', current as ITokenPair);
                     return current as ITokenPair;
@@ -1031,6 +1039,19 @@ export class AuthClient {
                 ...options,
                 skipRefresh: true,
             });
+
+        // Header mode with no token at all: there is no session to check, and
+        // that is a definite answer. Asking the server anyway left a first-time
+        // visitor in `unknown` whenever it was unreachable, so guest pages drew
+        // nothing during an outage. (In cookie mode the tokens are not readable
+        // here, so only the server can say.)
+        if (this.tokenManager.isHeaderMode() && !options?.skipAuthHeader) {
+            const [access, refresh] = await Promise.all([this.tokenManager.getAccessToken(), this.tokenManager.getRefreshToken()]);
+            if (!access && !refresh) {
+                this.session = null;
+                return { valid: false };
+            }
+        }
 
         let response = await verifyOnce();
 

@@ -44,8 +44,10 @@ export function decideGuestGuard(
     { status, isLoading }: GuardAuthState,
     allowWhenAddingAccount = false,
 ): GuardDecision {
-    if (isLoading) return { outcome: 'loading', fireCallback: false };
+    // Adding another account: the form must stay mounted whatever the current
+    // account is doing, a background read included.
     if (allowWhenAddingAccount) return { outcome: 'children', fireCallback: false };
+    if (isLoading) return { outcome: 'loading', fireCallback: false };
     if (status === 'unknown') return { outcome: 'loading', fireCallback: false }; // don't flash the login page at a maybe-authed user
     if (status === 'authenticated') return { outcome: 'deny', fireCallback: true }; // already authed → redirect / fallback
     return { outcome: 'children', fireCallback: false }; // guest
@@ -69,4 +71,16 @@ export function decideVerificationGuard({ status, isLoading }: GuardAuthState, v
     if (status === 'unknown') return { outcome: 'loading', fireCallback: false };
     if (status === 'authenticated' && verificationRequired) return { outcome: 'deny', fireCallback: true };
     return { outcome: 'children', fireCallback: false };
+}
+
+/**
+ * Whether the auth state is "loading" for the guards.
+ *
+ * The first resolution is, and so is the first profile read. A LATER profile
+ * read is not: every token renewal triggers one, and treating it as loading
+ * made each guard swap its children for the loading fallback, unmounting the
+ * page and losing any half-filled form or open dialog.
+ */
+export function isAuthLoading(status: AuthStatus, sessionDataLoading: boolean, hasSessionData: boolean): boolean {
+    return status === 'loading' || (sessionDataLoading && !hasSessionData);
 }
