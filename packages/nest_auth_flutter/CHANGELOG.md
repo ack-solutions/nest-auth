@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.22.0
+
+- **Fixed:** `logout()` now sends the refresh token, so the server ends the session even
+  when the access token has already expired. Before, the server answered 200 and the
+  session lived on until its refresh token ran out.
+- Server-side changes to know about (no SDK change needed): `GET /auth/me` now returns
+  `passwordChangedAt`, and answers under `mustChangePassword.enforce`; a session's
+  `userAgent` is the `User-Agent` header as sent.
+
 ## 2.21.0
 
 - **Added invites** (backend `invite.enabled`): `NestAuthClient.checkInvite(email:, phone:, key:)`

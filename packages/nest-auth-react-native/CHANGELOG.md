@@ -1,5 +1,14 @@
 # @ackplus/nest-auth-react-native
 
+## 2.21.1
+
+### Patch Changes
+
+- Updated dependencies [0c57058]
+  - @ackplus/nest-auth-contracts@2.22.0
+  - @ackplus/nest-auth-client@2.22.0
+  - @ackplus/nest-auth-react@2.22.0
+
 ## 2.20.1
 
 ### Patch Changes
