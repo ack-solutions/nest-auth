@@ -12,6 +12,14 @@ All packages release together at the same version: the five npm packages
 
 ---
 
+## Unreleased (next: 2.23.0) — your own sessions; invitation-only signup enforced
+
+No database change. Upgrading: two options that were not enforced now are. See [2.22.x → 2.23.0](/docs/migration/within-v2#222x--2230--own-sessions-invitation-only-enforced).
+
+- **Added (backend, all clients):** a person's own sessions. `GET /auth/sessions`, `DELETE /auth/sessions/:id` and `POST /auth/sessions/revoke-others`, for a "your devices" page. No token is returned; another person's session answers the same `404 SESSION_NOT_FOUND` as one that does not exist; an MFA-pending session and an API key are refused. JS: `listSessions()` / `revokeSession(id)` / `revokeOtherSessions()`; Flutter: the same, with `SessionInfo`. See [Sessions & Tokens](/docs/concepts/sessions-and-tokens#your-devices-a-persons-own-sessions).
+- **Fixed (backend, security):** `registration.requireInvitation: true` did nothing: it was only reported in `client-config`. It now refuses every self-service way to make an account (`POST /auth/signup`, a first passwordless sign-in, a first social sign-in) with `403 INVITATION_REQUIRED`. Invitations and existing accounts are not affected.
+- **Fixed (backend, security):** a first social sign-in (`createUserIfNotExists: true`) made an account even with `registration.enabled: false`. It now answers `403 REGISTRATION_DISABLED`, as signup and passwordless already did.
+
 ## 2.22.0 — fixes from issues #37–#52
 
 Upgrading: one new nullable column, `nest_auth_users.passwordChangedAt`. See [2.21.x → 2.22.0](/docs/migration/within-v2#221x--2220--fixes-and-one-new-column).

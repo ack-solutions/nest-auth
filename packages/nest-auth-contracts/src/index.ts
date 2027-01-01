@@ -39,6 +39,7 @@ export type {
     ILoginTenantOption,
     ILoginTenantSelectionResponse,
     ISelectLoginTenantRequest,
+    ISessionInfo,
 } from './auth';
 
 // MFA (from mfa.ts) — all types

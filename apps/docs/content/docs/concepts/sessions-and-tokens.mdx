@@ -154,6 +154,24 @@ The clock starts at sign-in (stored as `session.data.signedInAt`) and survives r
 
 Each one also emits `NestAuthEvents.SESSION_REVOKED`. Expiry (idle or absolute) emits `NestAuthEvents.SESSION_EXPIRED` with `reason: 'idle' | 'absolute'`.
 
+## "Your devices": a person's own sessions
+
+*Since 2.23.0.* Three routes let a signed-in person see where they are signed in and end a session, so an app needs no routes of its own for this:
+
+| Route | |
+| --- | --- |
+| `GET /auth/sessions` | Their live sessions: `id`, `current`, `deviceName` ("Chrome - Mac"), `userAgent`, `ipAddress`, `tenantId`, `createdAt`, `lastActive`, `expiresAt`. Never a token. The current one is first. |
+| `DELETE /auth/sessions/:id` | Ends one of their sessions, for example a lost phone. `404 SESSION_NOT_FOUND` for a session that is not theirs or not there (the same answer for both). |
+| `POST /auth/sessions/revoke-others` | Ends every session but the one making the request. Answers `{ revoked }`. |
+
+```ts
+const sessions = await client.listSessions();
+await client.revokeSession(sessions.find((s) => !s.current)!.id);
+await client.revokeOtherSessions();
+```
+
+They need a full sign-in: a session still waiting for its MFA code is refused, and so is an API key. Ending a session fires `LOGGED_OUT` and `session.onRevoked(session, 'logout')`. To end **every** session including this one, use `POST /auth/logout-all`.
+
 ## What is live on an active session
 
 A session stores a copy of some state at sign-in. This is what the guard re-checks on each request and what stays as it was:

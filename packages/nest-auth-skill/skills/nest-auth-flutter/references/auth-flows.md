@@ -108,6 +108,19 @@ Future<AuthResponse> passkeySignIn(
 
 Registration is the same pair: `passkeyRegisterOptions()` / `passkeyRegisterVerify(...)`; pass `acceptanceToken` to both to accept an invite. `listPasskeys()` and `removePasskey(id)` manage them.
 
+A "your devices" page: the person's own sessions.
+
+```dart
+import 'package:nest_auth_flutter/nest_auth_flutter.dart';
+
+Future<void> signOutOtherDevices(NestAuthClient client) async {
+  final sessions = await client.listSessions();        // SessionInfo: id, current, deviceName, lastActive
+  final lost = sessions.where((s) => !s.current).toList();
+  if (lost.isNotEmpty) await client.revokeSession(lost.first.id); // one device
+  await client.revokeOtherSessions();                  // or all but this one
+}
+```
+
 When the backend uses invite records (`invite.enabled`), the invitation carries a key, and accepting signs the member in:
 
 ```dart

@@ -1,0 +1,10 @@
+---
+title: 'GET /auth/sessions'
+description: 'The signed-in person''s own live sessions, for a "your devices" page: device, address, when it was created and last used, and which one is this request''s (`current`). Never a token.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# List my sessions
+
+<EndpointDocs method="get" path="/auth/sessions" />

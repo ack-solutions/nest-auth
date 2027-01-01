@@ -134,12 +134,7 @@ export class AuthService {
         this.debugLogger.logFunctionEntry('signup', 'AuthService', { email: input.email, phone: input.phone, hasPassword: !!input.password });
 
         try {
-            if (this.authConfig.registration?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
-            }
+            this.assertSelfRegistrationOpen();
 
             // Resolve guard from config if available (Server-side enforcement)
             // Reject sign-ups from blocked/disposable email domains (opt-in).
@@ -775,6 +770,31 @@ export class AuthService {
         await this.emitLoginFailed({ providerName: 'passkey', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto, error);
     }
 
+    /**
+     * Refuse when people may not make an account by themselves: every
+     * self-service way in (signup, a first passwordless or social sign-in) asks
+     * here. Invitations do not: an invite is how an account is made when these
+     * are closed.
+     *
+     * - `registration.enabled: false`        → `403 REGISTRATION_DISABLED`
+     * - `registration.requireInvitation: true` → `403 INVITATION_REQUIRED`
+     */
+    private assertSelfRegistrationOpen(): void {
+        const registration = this.authConfigService.getConfig().registration;
+        if (registration?.enabled === false) {
+            throw new ForbiddenException({
+                message: 'Registration is disabled',
+                code: ERROR_CODES.REGISTRATION_DISABLED,
+            });
+        }
+        if (registration?.requireInvitation === true) {
+            throw new ForbiddenException({
+                message: 'An invitation is needed to create an account.',
+                code: ERROR_CODES.INVITATION_REQUIRED,
+            });
+        }
+    }
+
     /** Best-effort emit of LOGIN_FAILED for the audit trail / lockout monitoring. */
     private async emitLoginFailed(input: NestAuthLoginRequestDto, error: any, checkedTenantIds?: string[]): Promise<void> {
         try {
@@ -850,13 +870,7 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            const reg = this.authConfigService.getConfig().registration;
-            if (reg?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
-            }
+            this.assertSelfRegistrationOpen();
             return this.userService.createUser(
                 { email: emailNorm },
                 tenantId ?? undefined,
@@ -885,13 +899,7 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            const reg = this.authConfigService.getConfig().registration;
-            if (reg?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
-            }
+            this.assertSelfRegistrationOpen();
             return this.userService.createUser(
                 { phone: phoneNorm },
                 tenantId ?? undefined,
@@ -1278,6 +1286,12 @@ export class AuthService {
                 });
             }
         } else {
+            // A first sign-in with a provider makes an account, which is signing
+            // up. It follows the same switch as every other way to sign up: it
+            // used to ignore `registration.enabled: false`, so a closed app with
+            // Google configured still let anyone make an account.
+            this.assertSelfRegistrationOpen();
+
             // Brand-new account. Only mark the contact verified when the provider
             // actually proved it — do NOT blanket-stamp emailVerifiedAt.
             const createData: Record<string, any> = {
@@ -1555,6 +1569,21 @@ export class AuthService {
     // These remain as thin facades so the public AuthService API is unchanged.
     async logout(logoutType: 'user' | 'admin' | 'system' = 'user', reason?: string) {
         return this.logoutService.logout(logoutType, reason);
+    }
+
+    /** The signed-in person's own sessions, for a "your devices" page. */
+    listOwnSessions(userId: string, currentSessionId?: string | null) {
+        return this.logoutService.listSessions(userId, currentSessionId);
+    }
+
+    /** End one of the person's own sessions; `false` when it is not theirs or not there. */
+    revokeOwnSession(userId: string, sessionId: string) {
+        return this.logoutService.revokeOwnSession(userId, sessionId);
+    }
+
+    /** End every session of the person but the current one. */
+    revokeOtherSessions(userId: string, currentSessionId: string) {
+        return this.logoutService.revokeOtherSessions(userId, currentSessionId);
     }
 
     /** End the session a refresh token belongs to (a logout after the access token expired). */

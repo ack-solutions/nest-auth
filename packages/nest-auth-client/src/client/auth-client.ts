@@ -44,6 +44,7 @@ import {
     IInviteCheckResponse,
     IInviteAcceptRequest,
     InviteStatus,
+    ISessionInfo,
     IPasskey,
     IPasskeyOptionsResponse,
 } from '@ackplus/nest-auth-contracts';
@@ -519,6 +520,36 @@ export class AuthClient {
         }
         this.noteVerification(response.data?.verification);
         return this.applyLoginResponse(response.data);
+    }
+
+    // ── The person's own sessions ("your devices") ───────────────────────────
+
+    /**
+     * The signed-in person's live sessions: device, address, when last used,
+     * and which one is this client's (`current`). For a "your devices" page.
+     */
+    async listSessions(options?: RequestOptions): Promise<ISessionInfo[]> {
+        const response = await this.request<ISessionInfo[]>('GET', this.getEndpoint('sessions'), undefined, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /**
+     * End one of the person's own sessions, for example a lost phone. Ending
+     * the current one signs this client out on the server; call `logout()` for
+     * that instead, so local state is cleared too.
+     */
+    async revokeSession(sessionId: string, options?: RequestOptions): Promise<IMessageResponse & { revoked: number }> {
+        const response = await this.request<any>('DELETE', `${this.getEndpoint('sessions')}/${encodeURIComponent(sessionId)}`, undefined, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
+    }
+
+    /** End every session of the person except this one ("sign out of my other devices"). */
+    async revokeOtherSessions(options?: RequestOptions): Promise<IMessageResponse & { revoked: number }> {
+        const response = await this.request<any>('POST', `${this.getEndpoint('sessions')}/revoke-others`, {}, options);
+        if (!response.ok) throw this.handleError(response);
+        return response.data;
     }
 
     // ── Passkeys (backend `passkey.enabled`) ─────────────────────────────────

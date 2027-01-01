@@ -9,6 +9,17 @@ Within the v2 line, upgrades are **additive and non-breaking** — new features 
 
 Whatever version you land on, keep **every** `@ackplus/nest-auth-*` package on the **same** version (plus `nest_auth_flutter` if you use it). Mixing versions — e.g. an old `-contracts` with a new core — is the only thing that reliably bites within v2.
 
+## 2.22.x → 2.23.0 — own sessions; invitation-only enforced
+
+No code change and no database change for most apps. Two settings that were documented but not enforced now are, so check whether you rely on the old behaviour:
+
+| If you have | Before | After | If you relied on it |
+| --- | --- | --- | --- |
+| `registration.requireInvitation: true` | Nothing: anyone could still sign up | Signup, a first passwordless sign-in and a first social sign-in answer `403 INVITATION_REQUIRED` | Invite people ([Inviting members](/docs/recipes/inviting-members)), or set it to `false`. If you checked your own invitation token in `registrationHooks`, keep that and turn this option off |
+| `registration.enabled: false` **and** a social provider | A first social sign-in with `createUserIfNotExists: true` still made an account | `403 REGISTRATION_DISABLED` | Set `registration.enabled: true` if strangers may sign up with a provider; to stop password signup only, refuse it in `registrationHooks.beforeSignup` |
+
+New: `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others`, and `client.listSessions()` / `revokeSession()` / `revokeOtherSessions()`. If your app has its own "your devices" routes, you can keep them or switch.
+
 ## 2.21.x → 2.22.0 — fixes and one new column
 
 Bug fixes from issues #37–#52. No code change is required.

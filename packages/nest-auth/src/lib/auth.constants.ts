@@ -32,6 +32,8 @@ export const CAPTCHA_KEY = 'nest_auth_captcha';
 export const AUTH_ERROR_CODES = {
     // Signup/Registration
     REGISTRATION_DISABLED: 'REGISTRATION_DISABLED',
+    /** `registration.requireInvitation`: an account is only made by accepting an invitation. */
+    INVITATION_REQUIRED: 'INVITATION_REQUIRED',
     EMAIL_ALREADY_EXISTS: 'EMAIL_ALREADY_EXISTS',
     PHONE_ALREADY_EXISTS: 'PHONE_ALREADY_EXISTS',
     EMAIL_DOMAIN_NOT_ALLOWED: 'EMAIL_DOMAIN_NOT_ALLOWED',

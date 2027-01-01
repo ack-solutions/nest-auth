@@ -43,6 +43,7 @@ class NestAuthClient {
   static const _passkeyLoginOptionsPath = '/auth/passkey/login/options';
   static const _passkeyLoginVerifyPath = '/auth/passkey/login/verify';
   static const _passkeysPath = '/auth/passkeys';
+  static const _sessionsPath = '/auth/sessions';
   static const _inviteAcceptPath = '/auth/invite/accept';
   static const _logoutPath = '/auth/logout';
   static const _refreshPath = '/auth/refresh-token';
@@ -196,6 +197,26 @@ class NestAuthClient {
     }
     return auth;
   }
+
+  // --- The person's own sessions ("your devices") ----------------------------
+
+  /// The signed-in person's live sessions, with `current` marking this device.
+  Future<List<SessionInfo>> listSessions() async {
+    final json = await _send('GET', _sessionsPath, auth: true);
+    final rows = json['data'] as List<dynamic>? ?? const [];
+    return rows
+        .map((e) => SessionInfo.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// End one of the person's own sessions (for example a lost phone).
+  /// `SESSION_NOT_FOUND` when it is not theirs or not there.
+  Future<Map<String, dynamic>> revokeSession(String sessionId) =>
+      _send('DELETE', '$_sessionsPath/$sessionId', auth: true);
+
+  /// End every session of the person except this one.
+  Future<Map<String, dynamic>> revokeOtherSessions() =>
+      _send('POST', '$_sessionsPath/revoke-others', body: {}, auth: true);
 
   // --- Passkeys (backend `passkey.enabled`) ----------------------------------
   //

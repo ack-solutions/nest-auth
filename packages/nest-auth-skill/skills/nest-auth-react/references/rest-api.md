@@ -21,6 +21,7 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `POST /auth/signup` | `{ email? , phone?, password, tenantId?, ...extra }` | |
 | `POST /auth/login` | `{ providerName, credentials, tenantId?, rememberMe?, createUserIfNotExists? }` | see below |
 | `POST /auth/logout`, `POST /auth/logout-all` | — | |
+| `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others` | — | the person's own sessions ("your devices"); never a token; `404 SESSION_NOT_FOUND` for one that is not theirs |
 | `POST /auth/refresh-token` | `{ refreshToken }` in header mode | |
 | `GET /auth/me` | — | user + roles + permissions |
 | `GET /auth/verify-session` | — | `{ valid, userId, expiresAt }` |

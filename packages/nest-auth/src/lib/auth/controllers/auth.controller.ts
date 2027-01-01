@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, UseGuards, Res, HttpCode, Query, Param, UnauthorizedException, Req, BadRequestException, NotFoundException, ForbiddenException, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Post, Body, Get, Delete, UseGuards, Res, HttpCode, Query, Param, UnauthorizedException, Req, BadRequestException, NotFoundException, ForbiddenException, ParseUUIDPipe } from '@nestjs/common';
 import { verificationPolicyOf } from '../services/verification-policy';
 import { AuthService } from '../services/auth.service';
 import { NestAuthVerify2faRequestDto } from '../dto/requests/verify-2fa.request.dto';
@@ -28,6 +28,7 @@ import { MessageResponseDto, SkipMfa, Public, NestAuthPermissions, SkipMustChang
 import { InviteService } from '../services/invite.service';
 import { NestAuthInviteRequestDto, NestAuthInviteCheckRequestDto, NestAuthInviteAcceptRequestDto } from '../dto/requests/invite.request.dto';
 import { NestAuthInviteDto, NestAuthInviteCheckResponseDto } from '../dto/responses/invite.response.dto';
+import { NestAuthSessionInfoDto, NestAuthSessionsRevokedDto } from '../dto/responses/session.response.dto';
 import { IClientConfig, ISessionUserData, NestAuthMFAMethodEnum, TenantModeEnum } from '@ackplus/nest-auth-contracts';
 import { NestAuthForgotPasswordRequestDto } from '../dto/requests/forgot-password.request.dto';
 import { NestAuthAuthGuard } from '../guards/auth.guard';
@@ -522,6 +523,62 @@ export class AuthController {
         } else {
             res.clearCookie(ACTIVE_ACCOUNT_COOKIE_NAME, { path: '/' });
         }
+    }
+
+    /**
+     * The person whose sessions these routes work on: fully signed in, in
+     * person. An API key is refused (it has no session of its own to list, and
+     * must not end a person's devices). A session still waiting for its MFA
+     * code never gets here: the guard refuses it.
+     */
+    private sessionOwner(req: Request): { userId: string; sessionId: string } {
+        const session = RequestContext.currentSession();
+        if ((req as any).authType === 'api-key' || (req as any).accessKey || !session?.id || !session.userId) {
+            throw new ForbiddenException({ message: 'Sign in to manage your sessions.', code: ERROR_CODES.ACCESS_DENIED });
+        }
+        return { userId: session.userId, sessionId: session.id };
+    }
+
+    @ApiOperation({
+        summary: 'List my sessions',
+        description: 'The signed-in person\'s own live sessions, for a "your devices" page: device, address, when it was created and last used, and which one is this request\'s (`current`). Never a token.',
+    })
+    @ApiResponse({ status: 200, type: [NestAuthSessionInfoDto] })
+    @Auth()
+    @Get('sessions')
+    async listSessions(@Req() req: Request) {
+        const { userId, sessionId } = this.sessionOwner(req);
+        return this.authService.listOwnSessions(userId, sessionId);
+    }
+
+    @ApiOperation({
+        summary: 'End all my other sessions',
+        description: 'Ends every session of the signed-in person except the one this request was made with.',
+    })
+    @ApiResponse({ status: 200, type: NestAuthSessionsRevokedDto })
+    @HttpCode(200)
+    @Auth()
+    @Post('sessions/revoke-others')
+    async revokeOtherSessions(@Req() req: Request) {
+        const { userId, sessionId } = this.sessionOwner(req);
+        const revoked = await this.authService.revokeOtherSessions(userId, sessionId);
+        return { message: 'Other sessions ended', revoked };
+    }
+
+    @ApiOperation({
+        summary: 'End one of my sessions',
+        description: 'Ends one session of the signed-in person, for example a lost phone. `404 SESSION_NOT_FOUND` for a session that is not theirs or not there. Ending the current one signs this device out.',
+    })
+    @ApiResponse({ status: 200, type: NestAuthSessionsRevokedDto })
+    @Auth()
+    @Delete('sessions/:id')
+    async revokeSession(@Param('id') id: string, @Req() req: Request) {
+        const { userId } = this.sessionOwner(req);
+        const ended = await this.authService.revokeOwnSession(userId, id);
+        if (!ended) {
+            throw new NotFoundException({ message: 'Session not found', code: ERROR_CODES.SESSION_NOT_FOUND });
+        }
+        return { message: 'Session ended', revoked: 1 };
     }
 
     @ApiOperation({ summary: 'Logout All' })

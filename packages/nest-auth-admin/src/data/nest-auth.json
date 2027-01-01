@@ -922,6 +922,162 @@
         ]
       }
     },
+    "/auth/sessions": {
+      "get": {
+        "description": "The signed-in person's own live sessions, for a \"your devices\" page: device, address, when it was created and last used, and which one is this request's (`current`). Never a token.",
+        "operationId": "AuthController_listSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NestAuthSessionInfoDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List my sessions",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/sessions/revoke-others": {
+      "post": {
+        "description": "Ends every session of the signed-in person except the one this request was made with.",
+        "operationId": "AuthController_revokeOtherSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthSessionsRevokedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "End all my other sessions",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/sessions/{id}": {
+      "delete": {
+        "description": "Ends one session of the signed-in person, for example a lost phone. `404 SESSION_NOT_FOUND` for a session that is not theirs or not there. Ending the current one signs this device out.",
+        "operationId": "AuthController_revokeSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestAuthSessionsRevokedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed (bad input).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "End one of my sessions",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/auth/logout-all": {
       "post": {
         "operationId": "AuthController_logoutAll",
@@ -6227,6 +6383,71 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "NestAuthSessionInfoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session this request was made with."
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Chrome - Mac"
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true,
+            "description": "The User-Agent header the session was created with."
+          },
+          "ipAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "tenantId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "lastActive": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "current"
+        ]
+      },
+      "NestAuthSessionsRevokedDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "revoked": {
+            "type": "number",
+            "description": "How many sessions were ended."
+          }
+        },
+        "required": [
+          "message",
+          "revoked"
         ]
       },
       "NestAuthLogoutAllResponseDto": {
