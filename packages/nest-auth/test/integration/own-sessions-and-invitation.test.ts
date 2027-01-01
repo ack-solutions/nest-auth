@@ -13,7 +13,9 @@ import { SocialAuthProvider } from '../../src/lib/core/providers/social-auth.pro
 import type { AuthProviderUser } from '../../src/lib/core/providers/base-auth.provider';
 import { NestAuthUser } from '../../src/lib/user/entities/user.entity';
 import { AccessKeyService } from '../../src/lib/user/services/access-key.service';
-import { InviteService, NestAuthEvents } from '../../src';
+import { InviteService, NestAuthEvents, TenantService } from '../../src';
+import { NestAuthUserAccessStatusEnum, TenantModeEnum } from '@ackplus/nest-auth-contracts';
+import { NestAuthUserAccess } from '../../src/lib/user/entities/user-access.entity';
 
 const PW = 'Sessions!Pass12';
 const tokenOf = (body: any): string | undefined => body?.accessToken ?? body?.tokens?.accessToken;
@@ -177,9 +179,11 @@ describe('registration.requireInvitation — an account is made only by acceptin
         expect(signup.status).toBe(403);
         expect(signup.body.code).toBe('INVITATION_REQUIRED');
 
+        // A one-time code for an address with no account: no account is made, and the
+        // answer is the same as for an address that has one, so it tells nothing.
         const code = await post(h, '/auth/passwordless/send', { channel: 'email', identifier: 'walkin-otp@test.local' });
-        expect(code.status).toBe(403);
-        expect(code.body.code).toBe('INVITATION_REQUIRED');
+        expect(code.status).toBeLessThan(300);
+        expect(events.last(NestAuthEvents.PASSWORDLESS_CODE_REQUESTED)).toBeFalsy();
 
         const social = await sso(h, 'sub-walkin|walkin-sso@test.local');
         expect(social.status).toBe(403);
@@ -199,7 +203,12 @@ describe('registration.requireInvitation — an account is made only by acceptin
 
         // An existing account signs in as always: the rule is only about making accounts.
         expect(tokenOf((await login(h, 'invited@test.local')).body)).toBeTruthy();
-        expect((await post(h, '/auth/passwordless/send', { channel: 'email', identifier: 'invited@test.local' })).status).toBeLessThan(300);
+        const known = await post(h, '/auth/passwordless/send', { channel: 'email', identifier: 'invited@test.local' });
+        const unknown = await post(h, '/auth/passwordless/send', { channel: 'email', identifier: 'nobody@test.local' });
+        expect(known.status).toBeLessThan(300);
+        expect(unknown.status).toBe(known.status);
+        expect(unknown.body).toEqual(known.body);
+        expect(events.last(NestAuthEvents.PASSWORDLESS_CODE_REQUESTED)).toBeTruthy(); // the known address did get a code
         // A first social sign-in links to the invited account (the provider verified the email); it makes no new one.
         const linked = await sso(h, 'sub-invited|invited@test.local');
         expect(linked.status, JSON.stringify(linked.body)).toBe(200);
@@ -236,5 +245,36 @@ describe('registration open (default) — a first social sign-in still makes an 
         expect(res.status, JSON.stringify(res.body)).toBe(200);
         expect(tokenOf(res.body)).toBeTruthy();
         expect((await post(h, '/auth/signup', { email: 'open@test.local', password: PW })).status).toBeLessThan(300);
+    });
+});
+
+// ---------------------------------------------------------------------------
+describe('a suspended member cannot let themselves back in at sign-in', () => {
+    let h: TestAppHandle;
+    let tenantId: string;
+    beforeAll(async () => {
+        h = await bootTestApp({ nestAuth: { tenant: { enabled: true, mode: TenantModeEnum.SHARED } } as any });
+        tenantId = (await h.get<TenantService>(TenantService).createTenant({ slug: 'acme', name: 'Acme' })).id!;
+    }, 60_000);
+    afterAll(async () => h?.close());
+
+    it('createUserIfNotExists does not turn an inactive membership back on', async () => {
+        await post(h, '/auth/signup', { email: 'suspended@test.local', password: PW, tenantId });
+        const user = (await users(h).findOne({ where: { email: 'suspended@test.local' } }))!;
+        const accesses = h.get(DataSource).getRepository(NestAuthUserAccess);
+        await accesses.update({ userId: user.id, tenantId }, { status: NestAuthUserAccessStatusEnum.INACTIVE });
+
+        const attempt = await post(h, '/auth/login', {
+            providerName: 'email', credentials: { email: 'suspended@test.local', password: PW }, tenantId, createUserIfNotExists: true,
+        });
+        expect(attempt.status, JSON.stringify(attempt.body)).toBeGreaterThanOrEqual(400);
+        expect(tokenOf(attempt.body)).toBeUndefined();
+        const row = (await accesses.findOne({ where: { userId: user.id, tenantId } }))!;
+        expect(row.status).toBe(NestAuthUserAccessStatusEnum.INACTIVE);
+
+        // An active member still signs in.
+        await accesses.update({ userId: user.id, tenantId }, { status: NestAuthUserAccessStatusEnum.ACTIVE });
+        const ok = await post(h, '/auth/login', { providerName: 'email', credentials: { email: 'suspended@test.local', password: PW }, tenantId });
+        expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     });
 });

@@ -17,8 +17,11 @@ All packages release together at the same version: the five npm packages
 No database change. Upgrading: two options that were not enforced now are. See [2.22.x → 2.23.0](/docs/migration/within-v2#222x--2230--own-sessions-invitation-only-enforced).
 
 - **Added (backend, all clients):** a person's own sessions. `GET /auth/sessions`, `DELETE /auth/sessions/:id` and `POST /auth/sessions/revoke-others`, for a "your devices" page. No token is returned; another person's session answers the same `404 SESSION_NOT_FOUND` as one that does not exist; an MFA-pending session and an API key are refused. JS: `listSessions()` / `revokeSession(id)` / `revokeOtherSessions()`; Flutter: the same, with `SessionInfo`. See [Sessions & Tokens](/docs/concepts/sessions-and-tokens#your-devices-a-persons-own-sessions).
-- **Fixed (backend, security):** `registration.requireInvitation: true` did nothing: it was only reported in `client-config`. It now refuses every self-service way to make an account (`POST /auth/signup`, a first passwordless sign-in, a first social sign-in) with `403 INVITATION_REQUIRED`. Invitations and existing accounts are not affected.
+- **Fixed (backend, security):** `registration.requireInvitation: true` did nothing: it was only reported in `client-config`. It now closes every self-service way to make an account: `POST /auth/signup` and a first social sign-in answer `403 INVITATION_REQUIRED`, and a passwordless code for an unknown address makes no account. Invitations and existing accounts are not affected.
 - **Fixed (backend, security):** a first social sign-in (`createUserIfNotExists: true`) made an account even with `registration.enabled: false`. It now answers `403 REGISTRATION_DISABLED`, as signup and passwordless already did.
+
+- **Fixed (backend, security):** a member made inactive in a tenant could let themselves back in. Sending `createUserIfNotExists: true` with a sign-in made the server "auto-join" the tenant, which switched the inactive membership back to active. That flag now only makes a **new** membership, and only while people may sign up by themselves; an inactive membership is refused as before it was suspended (`403 ACCESS_DENIED`).
+- **Changed (backend):** with signing up closed (`registration.enabled: false` or `requireInvitation`), `POST /auth/passwordless/send` for an unknown address answers the same neutral message as for a known one, instead of `403 REGISTRATION_DISABLED`. The 403 told a caller which addresses have an account.
 
 ## 2.22.0 — fixes from issues #37–#52
 

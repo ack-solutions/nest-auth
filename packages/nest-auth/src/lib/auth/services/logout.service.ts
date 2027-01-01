@@ -121,7 +121,11 @@ export class LogoutService {
      */
     async revokeOwnSession(userId: string, sessionId: string): Promise<boolean> {
         if (typeof sessionId !== 'string' || !sessionId) return false;
-        const session = await this.sessionManager.getSession(sessionId).catch(() => null);
+        // Only among this person's own sessions. Looking the id up in the store
+        // first would touch a stranger's session (its idle timer, with sliding
+        // expiration) before finding out it is not theirs, and would take any
+        // text a caller sends as a store key.
+        const session = (await this.sessionManager.getUserSessions(userId)).find((s) => s.id === sessionId);
         if (!session?.id || session.userId !== userId) return false;
         await this.sessionManager.revokeSession(session.id, 'logout');
         const user = await this.userRepository.findOne({ where: { id: userId } });

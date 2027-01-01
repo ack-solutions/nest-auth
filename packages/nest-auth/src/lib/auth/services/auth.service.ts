@@ -779,6 +779,11 @@ export class AuthService {
      * - `registration.enabled: false`        → `403 REGISTRATION_DISABLED`
      * - `registration.requireInvitation: true` → `403 INVITATION_REQUIRED`
      */
+    private isSelfRegistrationOpen(): boolean {
+        const registration = this.authConfigService.getConfig().registration;
+        return registration?.enabled !== false && registration?.requireInvitation !== true;
+    }
+
     private assertSelfRegistrationOpen(): void {
         const registration = this.authConfigService.getConfig().registration;
         if (registration?.enabled === false) {
@@ -870,7 +875,11 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            this.assertSelfRegistrationOpen();
+            // Signing up is closed: answer as for any address we do not know.
+            // Throwing here told a caller which addresses have an account.
+            if (!this.isSelfRegistrationOpen()) {
+                return null;
+            }
             return this.userService.createUser(
                 { email: emailNorm },
                 tenantId ?? undefined,
@@ -899,7 +908,11 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            this.assertSelfRegistrationOpen();
+            // Signing up is closed: answer as for any address we do not know.
+            // Throwing here told a caller which addresses have an account.
+            if (!this.isSelfRegistrationOpen()) {
+                return null;
+            }
             return this.userService.createUser(
                 { phone: phoneNorm },
                 tenantId ?? undefined,
@@ -1606,7 +1619,14 @@ export class AuthService {
         }
         const isMember = await this.userService.isUserInTenant(user.id, tenantId);
         if (!isMember) {
-            if (allowAutoJoin) {
+            // `allowAutoJoin` comes from the client (`createUserIfNotExists`), so it
+            // may only do what signing up would: make a NEW membership, and only
+            // while people may sign up by themselves. It must never switch a
+            // membership back on. A member an admin made inactive could otherwise
+            // let themselves in again by adding that flag to their sign-in.
+            const existing = await NestAuthUserAccess.findOne({ where: { userId: user.id, tenantId: Equal(tenantId) } });
+            if (allowAutoJoin && !existing) {
+                this.assertSelfRegistrationOpen();
                 await this.userService.ensureUserAccess(user.id, tenantId);
                 return;
             }

@@ -15,8 +15,11 @@ No code change and no database change for most apps. Two settings that were docu
 
 | If you have | Before | After | If you relied on it |
 | --- | --- | --- | --- |
-| `registration.requireInvitation: true` | Nothing: anyone could still sign up | Signup, a first passwordless sign-in and a first social sign-in answer `403 INVITATION_REQUIRED` | Invite people ([Inviting members](/docs/recipes/inviting-members)), or set it to `false`. If you checked your own invitation token in `registrationHooks`, keep that and turn this option off |
+| `registration.requireInvitation: true` | Nothing: anyone could still sign up | Signup and a first social sign-in answer `403 INVITATION_REQUIRED`; a passwordless code for an unknown address makes no account | Invite people ([Inviting members](/docs/recipes/inviting-members)), or set it to `false`. If you checked your own invitation token in `registrationHooks`, keep that and turn this option off |
 | `registration.enabled: false` **and** a social provider | A first social sign-in with `createUserIfNotExists: true` still made an account | `403 REGISTRATION_DISABLED` | Set `registration.enabled: true` if strangers may sign up with a provider; to stop password signup only, refuse it in `registrationHooks.beforeSignup` |
+
+| `createUserIfNotExists: true` on sign-in, for a member whose membership is **inactive** | The membership was switched back to active | `403 ACCESS_DENIED` (security fix) | Reactivate a member from your own admin code (`UserService.ensureUserAccess`) |
+| `registration.enabled: false` and `passwordless.allowSignUp: true` | `passwordless/send` for an unknown address: `403 REGISTRATION_DISABLED` | The neutral "if an account exists" message | Nothing; do not tell people whether an address has an account |
 
 New: `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others`, and `client.listSessions()` / `revokeSession()` / `revokeOtherSessions()`. If your app has its own "your devices" routes, you can keep them or switch.
 

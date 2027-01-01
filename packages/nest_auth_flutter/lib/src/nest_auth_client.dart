@@ -212,7 +212,7 @@ class NestAuthClient {
   /// End one of the person's own sessions (for example a lost phone).
   /// `SESSION_NOT_FOUND` when it is not theirs or not there.
   Future<Map<String, dynamic>> revokeSession(String sessionId) =>
-      _send('DELETE', '$_sessionsPath/$sessionId', auth: true);
+      _send('DELETE', '$_sessionsPath/${Uri.encodeComponent(sessionId)}', auth: true);
 
   /// End every session of the person except this one.
   Future<Map<String, dynamic>> revokeOtherSessions() =>
@@ -295,7 +295,7 @@ class NestAuthClient {
   /// Remove a passkey. `PASSKEY_LAST_SIGN_IN_METHOD` when it is the only way
   /// to sign in to the account.
   Future<Map<String, dynamic>> removePasskey(String passkeyId) =>
-      _send('DELETE', '$_passkeysPath/$passkeyId', auth: true);
+      _send('DELETE', '$_passkeysPath/${Uri.encodeComponent(passkeyId)}', auth: true);
 
   /// Social login — acquire the provider token natively first.
   ///

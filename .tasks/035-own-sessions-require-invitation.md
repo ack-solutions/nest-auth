@@ -25,6 +25,16 @@ title: 'Own-sessions routes ("your devices"); registration.requireInvitation enf
 - `requireInvitation: true` answers `403 INVITATION_REQUIRED` on every self-service way to make an account. Invitations (`InviteService`) and existing accounts are untouched.
 - A first social sign-in follows `registration.enabled` and `requireInvitation`. Linking a provider to an existing account is not creation and is unchanged.
 
+## Security review
+
+Nothing exploitable in the new code. Fixed from its notes:
+- **A suspended member could reactivate themselves** (in released versions, not new). `createUserIfNotExists: true` on sign-in reached `ensureUserAccess`, which turned an INACTIVE membership ACTIVE. Auto-join now only creates a new membership, and only while self-registration is open. Reproduced in a test before the fix.
+- Ending a session looked the id up in the store before checking the owner, which touched a stranger's session (sliding expiration) and took any text as a store key. It now searches only the caller's own sessions.
+- `passwordless/send` with signing up closed answered 403 for an unknown address and 200 for a known one. It answers the same neutral message for both.
+- Flutter encodes the session / passkey id in the path.
+
+Left as is: `POST /auth/logout-all` is reachable by a session waiting for its MFA code (it can only sign the person out).
+
 ## Behaviour changes (in the 2.23.0 upgrade notes)
 
 - An app with `requireInvitation: true` that still expected open signup.
