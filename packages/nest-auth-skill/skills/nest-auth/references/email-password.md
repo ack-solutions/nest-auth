@@ -13,7 +13,7 @@ export const passwordAuth: Partial<IAuthModuleOptions> = {
   phoneAuth: { enabled: true },             // phone + password login (off by default)
   registration: {
     enabled: true,                          // false = no public signup
-    requireInvitation: false,               // true = signup only for invited users
+    requireInvitation: false,               // true = no self-signup by any method (403 INVITATION_REQUIRED); accounts only by invitation
     autoLoginAfterSignup: true,
     // Contact-verification policy (2.20.0): the user can sign in, but every guarded
     // route answers 403 until it's met. 'none' | 'email' | 'phone' | 'any' | 'all'.

@@ -135,6 +135,10 @@ In your own code: `inviteService.listInvites({ tenantId })`, `resendInvite(id, {
 
 `POST /auth/invite` invites into the tenant the caller is signed in to. A body `tenantId` naming another tenant answers `403 ACCESS_DENIED`, with or without roles: the `users.invite` permission was checked in the caller's own tenant. A platform session may name any tenant. To invite across tenants from your own code, call `InviteService.createInvite({ tenantId })` after your own check. `InviteService.createInvite()` has no such check: when you call it from your own code, decide there which roles the inviter may grant.
 
+### Invitation only
+
+Set `registration: { requireInvitation: true }` and nobody can make an account by themselves: signup, a first passwordless sign-in and a first social sign-in all answer `403 INVITATION_REQUIRED`. Accepting an invite is the only way in. Once the account exists, the person signs in with any method you have turned on.
+
 ### A closed panel
 
 For an admin panel where nobody can sign up and nobody has a password:

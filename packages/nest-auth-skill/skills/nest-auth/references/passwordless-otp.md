@@ -104,3 +104,7 @@ export async function passkeyFlows(auth: AuthClient) {
 - Lost every passkey in a passkey-only app: on the server, delete the user's `NestAuthPasskey` rows, call `sessionManager.revokeAllUserSessions(userId)`, then `inviteService.createInvite({ email })` without `roleIds`. The invite binds to the existing account (no duplicate, roles kept) and the user registers a new passkey with it. Never add a public recovery route.
 - React Native / no `navigator.credentials`: pass `get` / `create` functions that take the options JSON and return the response JSON.
 - Events: `PASSKEY_REGISTERED`, `PASSKEY_REMOVED`. Sign-ins use `LOGGED_IN` / `LOGIN_FAILED` with provider `passkey`.
+
+## Limits
+
+A code expires after `otp.codeExpiresIn` (10 minutes) and stops working after `otp.maxAttempts` wrong tries (5); ask for a new one then. It only works with the channel and the email or phone it was sent to. A person who has their own MFA switched on is asked for that step after the code (`isRequiresMfa: true`).

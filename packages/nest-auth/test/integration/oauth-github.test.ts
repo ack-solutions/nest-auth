@@ -20,6 +20,9 @@ let baseUrl: string;
 let ghUser: any = null;
 let ghEmails: any[] = [];
 let userStatus = 200;
+let tokenChecks = 0;
+/** A real GitHub token of the same person, issued to SOMEONE ELSE'S app. */
+const FOREIGN_TOKEN = 'gho_token_of_another_app';
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -33,6 +36,20 @@ beforeAll(async () => {
       return send(200, ghUser ?? { message: 'no user' });
     }
     if (req.url === '/user/emails') return send(200, ghEmails);
+    // GitHub's "check a token": 200 only for a token issued to this app, asked
+    // with this app's client id and secret.
+    if (req.url === '/applications/test-client/token' && req.method === 'POST') {
+      tokenChecks += 1;
+      const basic = Buffer.from('test-client:test-secret').toString('base64');
+      if (req.headers.authorization !== `Basic ${basic}`) return send(401, { message: 'bad app credentials' });
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const token = JSON.parse(raw || '{}').access_token;
+        return token === FOREIGN_TOKEN ? send(404, { message: 'Not Found' }) : send(200, { app: { client_id: 'test-client' } });
+      });
+      return;
+    }
     send(404, { message: 'not found' });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -86,6 +103,23 @@ describe('GitHub OAuth login', () => {
     expect(res.status).toBeLessThan(300);
     const accessToken = res.body.accessToken ?? res.body.tokens?.accessToken;
     expect(accessToken).toBeTypeOf('string');
+  });
+
+  it('a token issued to ANOTHER app is refused, though GitHub knows its owner', async () => {
+    // The person already has an account here.
+    ghUser = { id: 7777, login: 'victim', name: 'Victim', email: 'victim@github.test' };
+    const own = await request(handle.httpServer)
+      .post('/auth/login')
+      .send({ providerName: 'github', credentials: { token: 'own-app-token' }, createUserIfNotExists: true });
+    expect(own.status).toBeLessThan(300);
+
+    // GET /user answers for the other app's token too (same person, same id).
+    const res = await request(handle.httpServer)
+      .post('/auth/login')
+      .send({ providerName: 'github', credentials: { token: FOREIGN_TOKEN }, createUserIfNotExists: true });
+    expect(res.status).toBe(401);
+    expect(res.body.accessToken).toBeUndefined();
+    expect(tokenChecks).toBeGreaterThan(0);
   });
 
   it('second login with the same GitHub id returns the SAME user (no duplicate)', async () => {

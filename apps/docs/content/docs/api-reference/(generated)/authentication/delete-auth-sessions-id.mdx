@@ -1,0 +1,10 @@
+---
+title: 'DELETE /auth/sessions/{id}'
+description: 'Ends one session of the signed-in person, for example a lost phone. `404 SESSION_NOT_FOUND` for a session that is not theirs or not there. Ending the current one signs this device out.'
+---
+
+import { EndpointDocs } from '@/components/endpoint-docs';
+
+# End one of my sessions
+
+<EndpointDocs method="delete" path="/auth/sessions/{id}" />

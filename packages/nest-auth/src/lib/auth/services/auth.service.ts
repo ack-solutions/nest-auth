@@ -40,6 +40,7 @@ import { UserRefreshTokenEvent } from '../events/user-refresh-token.event';
 import { LoggedOutEvent } from '../events/logged-out.event';
 import { LoggedOutAllEvent } from '../events/logged-out-all.event';
 import { AuthProviderUser, BaseAuthProvider } from '../../core/providers/base-auth.provider';
+import { passwordlessBinding } from '../../core/providers/passwordless-auth.provider';
 import { AuthProviderRegistryService } from '../../core/services/auth-provider-registry.service';
 import { TenantService } from '../../tenant/services/tenant.service';
 import { DebugLoggerService } from '../../core/services/debug-logger.service';
@@ -51,7 +52,7 @@ import { UserService } from '../../user/services/user.service';
 import { NEST_AUTH_TENANT_CONTEXT_SERVICE } from '../../auth.constants';
 import { ITenantContextService } from '../../tenant/tenant-context/tenant-context.interface';
 import { IAuthModuleOptions } from '../../core/interfaces/auth-module-options.interface';
-import { getRolePermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
+import { getGrantedPermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
 import { normalizedEmail, normalizedPhone } from '../../utils';
 import { OtpFlowService } from './otp-flow.service';
 import { LogoutService } from './logout.service';
@@ -134,12 +135,7 @@ export class AuthService {
         this.debugLogger.logFunctionEntry('signup', 'AuthService', { email: input.email, phone: input.phone, hasPassword: !!input.password });
 
         try {
-            if (this.authConfig.registration?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
-            }
+            this.assertSelfRegistrationOpen();
 
             // Resolve guard from config if available (Server-side enforcement)
             // Reject sign-ups from blocked/disposable email domains (opt-in).
@@ -307,6 +303,9 @@ export class AuthService {
             const autoLoginAfterSignup = this.authConfig.registration?.autoLoginAfterSignup !== false; // default: true
 
             if (!autoLoginAfterSignup) {
+                // Its tokens are not handed out, so the session made above must
+                // not stay: it would sit in the person's session list unused.
+                await this.sessionManager.revokeSession(session.id, 'logout').catch(() => undefined);
                 // Return success message without tokens - user must login separately
                 const response: any = {
                     message: 'Account created successfully. Please login.',
@@ -671,8 +670,13 @@ export class AuthService {
 
         if (!provider.skipMfa) {
             isRequiresMfa = await this.mfaService.isRequiresMfa(authUser.id);
+        } else {
+            // A way in that skips the second step (social, passwordless) skips
+            // the app-wide `mfa.required`, never the person's OWN switch: the
+            // guard holds their session either way, so the answer must say so
+            // (it said "no second step" and every request was then refused).
+            isRequiresMfa = await this.mfaService.isMfaEnabled(authUser.id);
         }
-        user.isMfaEnabled = isRequiresMfa;
 
         if (guard && (platformAccess || userAccess)) {
             let guardRoles: NestAuthRole[] = [];
@@ -682,7 +686,7 @@ export class AuthService {
                 guardRoles = userAccess?.roles ?? [];
             }
 
-            const isExistsGuard = guardRoles.some(r => r.guard === guard);
+            const isExistsGuard = guardRoles.some(r => r.isActive !== false && r.guard === guard);
             if (!isExistsGuard) {
                 throw new UnauthorizedException({
                     message: 'Invalid credentials',
@@ -703,6 +707,11 @@ export class AuthService {
             });
         }
 
+        // A passkey the device verified has already marked the session complete.
+        if (isRequiresMfa && session.data?.isMfaVerified === true) {
+            isRequiresMfa = false;
+        }
+
         if (isRequiresMfa) {
             isTrusted = await this.checkTrustedDevice(user);
 
@@ -710,8 +719,18 @@ export class AuthService {
                 isRequiresMfa = false;
             }
 
+            // The session is held until the second step is passed. Someone with
+            // no way to pass it (`mfa.required`, TOTP only, no device yet) is
+            // not held: they could never get in to set one up.
+            const canChallenge = isTrusted || (await this.mfaService.getEnabledMethods(authUser.id)).length > 0;
+            // ...and the answer must not send them to a code screen with no
+            // method on it. (Someone whose OWN switch is on stays held.)
+            if (!canChallenge && !authUser.isMfaEnabled) {
+                isRequiresMfa = false;
+            }
+
             session = await this.sessionManager.updateSession(session.id, {
-                data: { ...session.data, isMfaEnabled: true, isMfaVerified: isTrusted }
+                data: { ...session.data, isMfaEnabled: canChallenge, isMfaVerified: isTrusted }
             });
         }
 
@@ -773,6 +792,36 @@ export class AuthService {
     /** Record a failed passkey sign-in on `LOGIN_FAILED` (audit kind `login_failed`). */
     async reportPasskeyLoginFailed(error: any, tenantId?: string | null): Promise<void> {
         await this.emitLoginFailed({ providerName: 'passkey', credentials: {}, tenantId: tenantId ?? undefined } as any as NestAuthLoginRequestDto, error);
+    }
+
+    /**
+     * Refuse when people may not make an account by themselves: every
+     * self-service way in (signup, a first passwordless or social sign-in) asks
+     * here. Invitations do not: an invite is how an account is made when these
+     * are closed.
+     *
+     * - `registration.enabled: false`        → `403 REGISTRATION_DISABLED`
+     * - `registration.requireInvitation: true` → `403 INVITATION_REQUIRED`
+     */
+    private isSelfRegistrationOpen(): boolean {
+        const registration = this.authConfigService.getConfig().registration;
+        return registration?.enabled !== false && registration?.requireInvitation !== true;
+    }
+
+    private assertSelfRegistrationOpen(): void {
+        const registration = this.authConfigService.getConfig().registration;
+        if (registration?.enabled === false) {
+            throw new ForbiddenException({
+                message: 'Registration is disabled',
+                code: ERROR_CODES.REGISTRATION_DISABLED,
+            });
+        }
+        if (registration?.requireInvitation === true) {
+            throw new ForbiddenException({
+                message: 'An invitation is needed to create an account.',
+                code: ERROR_CODES.INVITATION_REQUIRED,
+            });
+        }
     }
 
     /** Best-effort emit of LOGIN_FAILED for the audit trail / lockout monitoring. */
@@ -850,12 +899,10 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            const reg = this.authConfigService.getConfig().registration;
-            if (reg?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
+            // Signing up is closed: answer as for any address we do not know.
+            // Throwing here told a caller which addresses have an account.
+            if (!this.isSelfRegistrationOpen()) {
+                return null;
             }
             return this.userService.createUser(
                 { email: emailNorm },
@@ -885,12 +932,10 @@ export class AuthService {
             if (!passwordlessConfig.allowSignUp) {
                 return null;
             }
-            const reg = this.authConfigService.getConfig().registration;
-            if (reg?.enabled === false) {
-                throw new ForbiddenException({
-                    message: 'Registration is disabled',
-                    code: ERROR_CODES.REGISTRATION_DISABLED,
-                });
+            // Signing up is closed: answer as for any address we do not know.
+            // Throwing here told a caller which addresses have an account.
+            if (!this.isSelfRegistrationOpen()) {
+                return null;
             }
             return this.userService.createUser(
                 { phone: phoneNorm },
@@ -926,6 +971,8 @@ export class AuthService {
                 userId: user.id,
                 type: NestAuthOTPTypeEnum.PASSWORDLESS_LOGIN,
                 replaceExisting: true,
+                // Bound to where it is sent, so it only proves that contact.
+                bindTo: passwordlessBinding(input.channel, input.identifier),
             });
 
             await this.eventEmitter.emitAsync(
@@ -1164,7 +1211,7 @@ export class AuthService {
         const rolesWithPermissions = userAccess?.roles ?? [];
 
         const permissions = chain(rolesWithPermissions)
-            .map((role) => getRolePermissionNames(role))
+            .map((role) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();
@@ -1198,7 +1245,7 @@ export class AuthService {
             rolesWithPermissions = userAccess?.roles ?? [];
         }
         const permissions = chain(rolesWithPermissions)
-            .map((role) => getRolePermissionNames(role))
+            .map((role) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();
@@ -1278,6 +1325,12 @@ export class AuthService {
                 });
             }
         } else {
+            // A first sign-in with a provider makes an account, which is signing
+            // up. It follows the same switch as every other way to sign up: it
+            // used to ignore `registration.enabled: false`, so a closed app with
+            // Google configured still let anyone make an account.
+            this.assertSelfRegistrationOpen();
+
             // Brand-new account. Only mark the contact verified when the provider
             // actually proved it — do NOT blanket-stamp emailVerifiedAt.
             const createData: Record<string, any> = {
@@ -1472,7 +1525,7 @@ export class AuthService {
                 roles = userAccess?.roles ?? [];
             }
             const permissions = chain(roles)
-                .map((role: any) => getRolePermissionNames(role))
+                .map((role: any) => getGrantedPermissionNames(role))
                 .flatten()
                 .uniq()
                 .value();
@@ -1557,6 +1610,21 @@ export class AuthService {
         return this.logoutService.logout(logoutType, reason);
     }
 
+    /** The signed-in person's own sessions, for a "your devices" page. */
+    listOwnSessions(userId: string, currentSessionId?: string | null) {
+        return this.logoutService.listSessions(userId, currentSessionId);
+    }
+
+    /** End one of the person's own sessions; `false` when it is not theirs or not there. */
+    revokeOwnSession(userId: string, sessionId: string) {
+        return this.logoutService.revokeOwnSession(userId, sessionId);
+    }
+
+    /** End every session of the person but the current one. */
+    revokeOtherSessions(userId: string, currentSessionId: string) {
+        return this.logoutService.revokeOtherSessions(userId, currentSessionId);
+    }
+
     /** End the session a refresh token belongs to (a logout after the access token expired). */
     async logoutByRefreshToken(refreshToken: string): Promise<boolean> {
         return this.logoutService.logoutByRefreshToken(refreshToken);
@@ -1577,7 +1645,14 @@ export class AuthService {
         }
         const isMember = await this.userService.isUserInTenant(user.id, tenantId);
         if (!isMember) {
-            if (allowAutoJoin) {
+            // `allowAutoJoin` comes from the client (`createUserIfNotExists`), so it
+            // may only do what signing up would: make a NEW membership, and only
+            // while people may sign up by themselves. It must never switch a
+            // membership back on. A member an admin made inactive could otherwise
+            // let themselves in again by adding that flag to their sign-in.
+            const existing = await NestAuthUserAccess.findOne({ where: { userId: user.id, tenantId: Equal(tenantId) } });
+            if (allowAutoJoin && !existing) {
+                this.assertSelfRegistrationOpen();
                 await this.userService.ensureUserAccess(user.id, tenantId);
                 return;
             }

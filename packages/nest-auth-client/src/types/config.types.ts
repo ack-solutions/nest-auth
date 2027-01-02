@@ -125,6 +125,7 @@ export const DEFAULT_ENDPOINTS = {
     signup: '/auth/signup',
     logout: '/auth/logout',
     logoutAll: '/auth/logout-all',
+    sessions: '/auth/sessions',
     refresh: '/auth/refresh-token',
     forgotPassword: '/auth/forgot-password',
     verifyForgotPasswordOtp: '/auth/verify-forgot-password-otp',

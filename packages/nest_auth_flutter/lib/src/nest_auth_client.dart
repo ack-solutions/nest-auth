@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -33,6 +34,13 @@ class NestAuthClient {
   /// `mfa.trustDeviceStorageName`, default `nest_auth_device_trust`).
   final String trustDeviceHeaderName;
 
+  /// How long one request may take before it fails with a
+  /// [TimeoutException] (default 30 seconds, like the JS client).
+  final Duration requestTimeout;
+
+  /// The refresh in flight, shared by every caller until it completes.
+  Future<TokenPair?>? _refreshing;
+
   // Endpoint paths (relative to baseUrl; match the backend's auth controller).
   static const _loginPath = '/auth/login';
   static const _selectLoginTenantPath = '/auth/login/select-tenant';
@@ -43,6 +51,7 @@ class NestAuthClient {
   static const _passkeyLoginOptionsPath = '/auth/passkey/login/options';
   static const _passkeyLoginVerifyPath = '/auth/passkey/login/verify';
   static const _passkeysPath = '/auth/passkeys';
+  static const _sessionsPath = '/auth/sessions';
   static const _inviteAcceptPath = '/auth/invite/accept';
   static const _logoutPath = '/auth/logout';
   static const _refreshPath = '/auth/refresh-token';
@@ -67,6 +76,7 @@ class NestAuthClient {
     TokenStorage? storage,
     http.Client? httpClient,
     this.trustDeviceHeaderName = 'nest_auth_device_trust',
+    this.requestTimeout = const Duration(seconds: 30),
   })  : baseUrl = baseUrl.endsWith('/')
             ? baseUrl.substring(0, baseUrl.length - 1)
             : baseUrl,
@@ -197,6 +207,26 @@ class NestAuthClient {
     return auth;
   }
 
+  // --- The person's own sessions ("your devices") ----------------------------
+
+  /// The signed-in person's live sessions, with `current` marking this device.
+  Future<List<SessionInfo>> listSessions() async {
+    final json = await _send('GET', _sessionsPath, auth: true);
+    final rows = json['data'] as List<dynamic>? ?? const [];
+    return rows
+        .map((e) => SessionInfo.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// End one of the person's own sessions (for example a lost phone).
+  /// `SESSION_NOT_FOUND` when it is not theirs or not there.
+  Future<Map<String, dynamic>> revokeSession(String sessionId) =>
+      _send('DELETE', '$_sessionsPath/${Uri.encodeComponent(sessionId)}', auth: true);
+
+  /// End every session of the person except this one.
+  Future<Map<String, dynamic>> revokeOtherSessions() =>
+      _send('POST', '$_sessionsPath/revoke-others', body: {}, auth: true);
+
   // --- Passkeys (backend `passkey.enabled`) ----------------------------------
   //
   // The SDK does the server half of each ceremony. Your app runs the platform
@@ -274,7 +304,7 @@ class NestAuthClient {
   /// Remove a passkey. `PASSKEY_LAST_SIGN_IN_METHOD` when it is the only way
   /// to sign in to the account.
   Future<Map<String, dynamic>> removePasskey(String passkeyId) =>
-      _send('DELETE', '$_passkeysPath/$passkeyId', auth: true);
+      _send('DELETE', '$_passkeysPath/${Uri.encodeComponent(passkeyId)}', auth: true);
 
   /// Social login — acquire the provider token natively first.
   ///
@@ -321,7 +351,14 @@ class NestAuthClient {
 
   /// Exchange the stored refresh token for a fresh pair. Returns null when
   /// there is nothing to refresh.
-  Future<TokenPair?> refresh() async {
+  ///
+  /// Calls made while a refresh is in flight share it: the backend rotates
+  /// refresh tokens and treats a second use of the same one as reuse, which
+  /// ends the session.
+  Future<TokenPair?> refresh() =>
+      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+
+  Future<TokenPair?> _refresh() async {
     final rt = await storage.read(_refreshKey);
     if (rt == null) return null;
     final json =
@@ -594,18 +631,19 @@ class NestAuthClient {
       if (token != null) headers['Authorization'] = 'Bearer $token';
     }
 
-    final http.Response res;
+    final Future<http.Response> pending;
     if (method == 'GET') {
-      res = await _http.get(uri, headers: headers);
+      pending = _http.get(uri, headers: headers);
     } else if (method == 'DELETE') {
-      res = await _http.delete(uri, headers: headers);
+      pending = _http.delete(uri, headers: headers);
     } else {
-      res = await _http.post(
+      pending = _http.post(
         uri,
         headers: headers,
         body: body == null ? null : jsonEncode(body),
       );
     }
+    final res = await pending.timeout(requestTimeout);
 
     // Transparent refresh-and-retry once on 401.
     if (res.statusCode == 401 && auth && !isRetry) {

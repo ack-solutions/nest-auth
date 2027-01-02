@@ -19,7 +19,7 @@ import { NestAuthUserAccess } from '../../user/entities/user-access.entity';
 import { NestAuthPlatformAccess } from '../../user/entities/platform-access.entity';
 import { NestAuthRole } from '../entities/role.entity';
 import { SessionDataPayload } from '../../core/interfaces/token-payload.interface';
-import { getRolePermissionNames, mapRoleToSessionSnapshot } from './role-mapper.util';
+import { getGrantedPermissionNames, mapRoleToSessionSnapshot } from './role-mapper.util';
 
 export interface ResolvedSessionAuthz {
     roles: Partial<NestAuthRole>[];
@@ -35,7 +35,7 @@ export interface ResolvedSessionAuthz {
 function toSessionAuthz(roles: NestAuthRole[], hasAccess = true): ResolvedSessionAuthz {
     const permissions = new Set<string>();
     for (const role of roles) {
-        for (const name of getRolePermissionNames(role)) {
+        for (const name of getGrantedPermissionNames(role)) {
             permissions.add(name);
         }
     }

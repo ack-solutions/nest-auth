@@ -191,11 +191,58 @@ export class MfaService {
         return true;
     }
 
+    /**
+     * Wrong authenticator codes per person, on this instance. Always on: an
+     * emailed code dies after a few wrong tries, but an authenticator code is
+     * six digits that never run out, so without a limit someone holding only
+     * the password could guess it. (`security.rateLimit` is off by default.)
+     */
+    private readonly totpFailures = new Map<string, { count: number; since: number }>();
+    private static readonly TOTP_MAX_FAILURES = 10;
+    private static readonly TOTP_FAILURE_WINDOW_MS = 15 * 60_000;
+
+    private assertTotpTriesLeft(userId: string): void {
+        const entry = this.totpFailures.get(userId);
+        if (!entry) return;
+        const left = entry.since + MfaService.TOTP_FAILURE_WINDOW_MS - Date.now();
+        if (left <= 0) {
+            this.totpFailures.delete(userId);
+            return;
+        }
+        if (entry.count >= MfaService.TOTP_MAX_FAILURES) {
+            throw new HttpException({
+                message: 'Too many wrong codes. Try again in a few minutes, or use a recovery code.',
+                code: ERROR_CODES.RATE_LIMITED,
+                retryAfter: Math.ceil(left / 1000),
+            }, 429);
+        }
+    }
+
+    private noteTotpFailure(userId: string): void {
+        const now = Date.now();
+        const entry = this.totpFailures.get(userId);
+        if (!entry || entry.since + MfaService.TOTP_FAILURE_WINDOW_MS <= now) {
+            // Bounded: drop finished windows before the map can grow without end.
+            if (this.totpFailures.size > 10_000) {
+                for (const [id, e] of this.totpFailures) {
+                    if (e.since + MfaService.TOTP_FAILURE_WINDOW_MS <= now) this.totpFailures.delete(id);
+                }
+            }
+            this.totpFailures.set(userId, { count: 1, since: now });
+            return;
+        }
+        entry.count += 1;
+    }
+
     async verifyMfa(userId: string, inputOtp: string, method: NestAuthMFAMethodEnum): Promise<boolean> {
 
         this.requireMfaEnabledForApp(true)
 
         if (method === NestAuthMFAMethodEnum.TOTP) {
+            this.assertTotpTriesLeft(userId);
+            // Counted before the check, so a burst of parallel guesses cannot
+            // all slip past the limit; a right code clears it.
+            this.noteTotpFailure(userId);
             const devices = await this.mfaSecretRepository.find({
                 where: { userId, verified: true }
             });
@@ -214,6 +261,7 @@ export class MfaService {
                         { id: device.id },
                         { lastUsedAt: new Date() }
                     );
+                    this.totpFailures.delete(userId);
                     return true;
                 }
             }
@@ -515,6 +563,20 @@ export class MfaService {
             throw new NotFoundException('MFA device not found');
         }
         await this.eventEmitter.emitAsync(NestAuthEvents.MFA_DEVICE_REMOVED, { userId, deviceId });
+
+        // The last way to pass the second step is gone: leaving MFA "on with
+        // no method" would lock the person out at their next sign-in (the same
+        // state resetMfa avoids). Turn their switch off so they can re-enrol.
+        if ((await this.getVerifiedMethods(userId)).length === 0) {
+            const user = await this.userRepository.findOne({ where: { id: userId } });
+            if (user?.isMfaEnabled) {
+                await this.userRepository.update(userId, { isMfaEnabled: false });
+                await this.eventEmitter.emitAsync(
+                    NestAuthEvents.TWO_FACTOR_DISABLED,
+                    new User2faDisabledEvent({ user }),
+                );
+            }
+        }
     }
 
     private getRecoveryCodeSecret(): string {

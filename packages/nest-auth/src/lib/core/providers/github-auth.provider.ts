@@ -38,7 +38,81 @@ export class GitHubAuthProvider extends SocialAuthProvider {
         return this.githubConfig?.emailsApiUrl || 'https://api.github.com/user/emails';
     }
 
+    /**
+     * GitHub's "check a token" endpoint for this app. Follows a custom
+     * `userApiUrl` (GitHub Enterprise: `https://<host>/api/v3/user`).
+     */
+    private get tokenCheckUrl(): string {
+        const config = this.githubConfig;
+        if (config?.tokenCheckUrl) return config.tokenCheckUrl;
+        let base = 'https://api.github.com';
+        if (config?.userApiUrl) {
+            // A custom API address of another shape: never fall back to public
+            // GitHub, which would send this app's secret to a host the app did
+            // not choose.
+            if (!/\/user\/?$/.test(config.userApiUrl)) {
+                throw new UnauthorizedException({
+                    code: 'OAUTH_PROVIDER_ERROR',
+                    message: 'GitHub sign-in is not fully configured: set github.tokenCheckUrl.',
+                });
+            }
+            base = config.userApiUrl.replace(/\/user\/?$/, '');
+        }
+        return `${base}/applications/${encodeURIComponent(config?.clientId ?? '')}/token`;
+    }
+
+    /**
+     * The token must have been issued to THIS app. `GET /user` answers for a
+     * token of any app the person ever authorised, and GitHub ids are the same
+     * across apps, so without this check a token from someone else's app would
+     * sign its owner in here.
+     */
+    private async assertTokenIsForThisApp(token: string): Promise<void> {
+        const config = this.githubConfig;
+        if (!config?.clientId || !config?.clientSecret) {
+            throw new UnauthorizedException({
+                code: 'OAUTH_PROVIDER_ERROR',
+                message: 'GitHub sign-in is not fully configured.',
+            });
+        }
+        let response: Response;
+        try {
+            response = await fetch(this.tokenCheckUrl, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')}`,
+                    Accept: 'application/vnd.github+json',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ access_token: token }),
+            });
+        } catch (error) {
+            throw new UnauthorizedException({
+                code: 'OAUTH_PROVIDER_ERROR',
+                message: 'Could not reach GitHub. Try again in a moment.',
+            });
+        }
+        if (response.status === 404 || response.status === 422) {
+            throw new UnauthorizedException({
+                code: 'INVALID_CREDENTIALS',
+                message: 'Invalid GitHub token.',
+            });
+        }
+        if (!response.ok) {
+            // 401 here is OUR client id / secret being refused, not the person's token.
+            throw new UnauthorizedException({
+                code: 'OAUTH_PROVIDER_ERROR',
+                message: 'GitHub returned an unexpected response.',
+            });
+        }
+    }
+
     async validate(credentials: SocialCredentialsDto, _tenantId?: string) {
+        if (typeof credentials?.token !== 'string' || !credentials.token) {
+            throw new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'Invalid GitHub token.' });
+        }
+        await this.assertTokenIsForThisApp(credentials.token);
+
         let userResponse: Response;
         try {
             // Fetch user info from GitHub API (URL configurable for Enterprise/proxy/tests)

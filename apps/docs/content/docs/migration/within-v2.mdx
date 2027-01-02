@@ -9,6 +9,51 @@ Within the v2 line, upgrades are **additive and non-breaking** — new features 
 
 Whatever version you land on, keep **every** `@ackplus/nest-auth-*` package on the **same** version (plus `nest_auth_flutter` if you use it). Mixing versions — e.g. an old `-contracts` with a new core — is the only thing that reliably bites within v2.
 
+## 2.22.x → 2.23.0 — security review; own sessions; invitation-only enforced
+
+No database change, and no code change for most apps. This release closes security holes that are in every earlier version, so upgrade. Some fixes change what the server answers; check the rows that match your setup.
+
+**Settings that were documented but not enforced, and now are:**
+
+| If you have | Before | After | If you relied on it |
+| --- | --- | --- | --- |
+| `registration.requireInvitation: true` | Nothing: anyone could still sign up | Signup and a first social sign-in answer `403 INVITATION_REQUIRED`; a passwordless code for an unknown address makes no account | Invite people ([Inviting members](/docs/recipes/inviting-members)), or set it to `false`. If you checked your own invitation token in `registrationHooks`, keep that and turn this option off |
+| `registration.enabled: false` **and** a social provider | A first social sign-in with `createUserIfNotExists: true` still made an account | `403 REGISTRATION_DISABLED` | Set `registration.enabled: true` if strangers may sign up with a provider; to stop password signup only, refuse it in `registrationHooks.beforeSignup` |
+| `createUserIfNotExists: true` on sign-in, for a member whose membership is **inactive** | The membership was switched back to active | `403 ACCESS_DENIED` (security fix) | Reactivate a member from your own admin code (`UserService.ensureUserAccess`) |
+| `registration.enabled: false` and `passwordless.allowSignUp: true` | `passwordless/send` for an unknown address: `403 REGISTRATION_DISABLED` | The neutral "if an account exists" message | Nothing; do not tell people whether an address has an account |
+| `registration.enabled: false` or `requireInvitation`, and sign-in with `createUserIfNotExists: true` was used to add an **existing** user to another tenant | The user was joined to the tenant | `403 REGISTRATION_DISABLED` / `INVITATION_REQUIRED` | Add the membership from your own code (`UserService.ensureUserAccess`) or invite them |
+
+**Security fixes that change an answer:**
+
+| If you have | Before | After | What to do |
+| --- | --- | --- | --- |
+| `mfa.required: true` | The access token from a password-only sign-in worked everywhere | `401 MFA_REQUIRED` until the code is given (`isRequiresMfa: true` was already in the sign-in answer) | Make sure the app shows the code step when `isRequiresMfa` is true. A person with no method to pass it (TOTP only, no authenticator yet) is let in with `isRequiresMfa: false` (it was `true` with an empty method list), so send them to set one up |
+| GitHub sign-in | Any GitHub token was accepted | Only a token issued to your OAuth app; GitHub is asked with `github.clientId` / `clientSecret` | Put your app's real client id and secret in the config. A wrong secret now fails every GitHub sign-in with `OAUTH_PROVIDER_ERROR` |
+| Google sign-in with `type: 'accessToken'` | A token of any Google app was accepted | Only a token issued to `google.clientId` or `google.audiences` | List your iOS / Android client ids in `google.audiences` |
+| Passwordless sign-in | A code worked until the next one was sent, with any number of tries | It expires (`otp.codeExpiresIn`) and dies after `otp.maxAttempts` wrong tries; an expired code answers `VERIFICATION_CODE_EXPIRED` | Nothing. A code requested before the upgrade must be requested again |
+| Passwordless or social sign-in, for a person with their own MFA on | `isRequiresMfa: false`, then `401 MFA_REQUIRED` on every request | `isRequiresMfa: true` | Show the code step after these sign-ins too |
+| Roles switched off with `isActive: false` | Their permissions still passed `@NestAuthPermissions` | They grant nothing | Nothing, unless you relied on it |
+| API keys pinned to a tenant | Still accepted (with no roles) after the owner left the tenant | `401 SESSION_REVOKED` | Nothing |
+| `POST /auth/change-password` called **before** the MFA code | Allowed | `401 MFA_REQUIRED` | Do the MFA step first, then change the password |
+| Your own `@Auth(true)` (optional) routes | A session waiting for its MFA code was `request.user` | It is nobody (`request.user` is empty) | Nothing |
+| Next.js `getServerAuth` / `withAuth` | A session waiting for its MFA code was signed in | Not signed in (`verify-session` answers `mfaPending: true`) | If you call `verify-session` yourself, check `mfaPending` |
+| GitHub Enterprise or a proxy whose `userApiUrl` does not end in `/user` | Worked | Sign-in fails until `github.tokenCheckUrl` is set | Set `github.tokenCheckUrl` |
+| Emailed / texted codes | 5 wrong tries per code, a new code started again | Also 15 wrong codes in 15 minutes per person, across new codes | Nothing |
+| Authenticator (TOTP) codes | Unlimited tries unless rate limiting was on | 10 wrong codes in 15 minutes, then `429 RATE_LIMITED` | Show the message; a recovery code still works |
+
+**Clients:**
+
+| If you use | Before | After | What to do |
+| --- | --- | --- | --- |
+| React `onUnauthenticated` | Not called when a session died during use | Called once; also after a `client.logout()` made outside the provider | Sign out through `useNestAuth().logout` if you do not want the callback |
+| Flutter `NestAuthController.restore()` | Any failure ended in `unauthenticated` | No network, a timeout or a 5xx leaves `unknown` and sets `lastError` | While `unknown`, show a retry when `lastError` is set |
+| Flutter requests | Waited without limit | Fail with `TimeoutException` after 30 seconds | Catch it, or set `requestTimeout` |
+| `signup()` with `autoLoginAfterSignup: false` (token-in-body mode) | Marked signed in with an empty session | Not signed in | Send the person to sign in |
+
+New: `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others`, and `client.listSessions()` / `revokeSession()` / `revokeOtherSessions()`. If your app has its own "your devices" routes, you can keep them or switch.
+
+The three session routes are on for every signed-in person; if your app already has routes at `auth/sessions`, rename one side. A 2.23 client calling them on an older server gets a 404 and the session is left alone.
+
 ## 2.21.x → 2.22.0 — fixes and one new column
 
 Bug fixes from issues #37–#52. No code change is required.

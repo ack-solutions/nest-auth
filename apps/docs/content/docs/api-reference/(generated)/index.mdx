@@ -3,7 +3,7 @@ title: All Endpoints
 description: Generated reference for every operation in the OpenAPI spec.
 ---
 
-The library exposes 89 endpoints, grouped below by tag. Each page documents the request body, query / path parameters, every response status code, and a copy-pasteable curl example.
+The library exposes 92 endpoints, grouped below by tag. Each page documents the request body, query / path parameters, every response status code, and a copy-pasteable curl example.
 
 ## Admin-blocked-email-domains
 
@@ -72,6 +72,7 @@ The library exposes 89 endpoints, grouped below by tag. Each page documents the 
 - [`GET /auth/csrf`](/docs/api-reference/authentication/get-auth-csrf) — Get a CSRF token
 - [`GET /auth/invites`](/docs/api-reference/authentication/get-auth-invites) — List invites (admin)
 - [`GET /auth/me`](/docs/api-reference/authentication/get-auth-me) — Get Session User Data and menage extra user data from config
+- [`GET /auth/sessions`](/docs/api-reference/authentication/get-auth-sessions) — List my sessions
 - [`GET /auth/tenants/lookup`](/docs/api-reference/authentication/get-auth-tenants-lookup) — Resolve a tenant by slug (public)
 - [`GET /auth/user`](/docs/api-reference/authentication/get-auth-user) — Get Logged In User
 - [`GET /auth/verify-session`](/docs/api-reference/authentication/get-auth-verify-session) — Verify Session
@@ -93,11 +94,13 @@ The library exposes 89 endpoints, grouped below by tag. Each page documents the 
 - [`POST /auth/reset-password`](/docs/api-reference/authentication/post-auth-reset-password) — Reset password
 - [`POST /auth/send-email-verification`](/docs/api-reference/authentication/post-auth-send-email-verification) — Send email verification
 - [`POST /auth/send-phone-verification`](/docs/api-reference/authentication/post-auth-send-phone-verification) — Send phone verification (SMS OTP)
+- [`POST /auth/sessions/revoke-others`](/docs/api-reference/authentication/post-auth-sessions-revoke-others) — End all my other sessions
 - [`POST /auth/signup`](/docs/api-reference/authentication/post-auth-signup) — Signup
 - [`POST /auth/switch-tenant`](/docs/api-reference/authentication/post-auth-switch-tenant) — Switch Active Tenant
 - [`POST /auth/verify-email`](/docs/api-reference/authentication/post-auth-verify-email) — Verify Email
 - [`POST /auth/verify-forgot-password-otp`](/docs/api-reference/authentication/post-auth-verify-forgot-password-otp) — Verify Forgot Password OTP and get reset token
 - [`POST /auth/verify-phone`](/docs/api-reference/authentication/post-auth-verify-phone) — Verify phone number with OTP
+- [`DELETE /auth/sessions/{id}`](/docs/api-reference/authentication/delete-auth-sessions-id) — End one of my sessions
 
 ## Mfa
 

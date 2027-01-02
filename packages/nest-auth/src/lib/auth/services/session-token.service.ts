@@ -98,7 +98,9 @@ export class SessionTokenService {
             phoneVerifiedAt: session.data?.user?.phoneVerifiedAt,
             roles: session.data?.roles || [],
             tenantId: session.data?.tenantId,
-            isMfaEnabled: session.data?.user?.isMfaEnabled,
+            // A session held for its second step says so itself (`mfa.required`
+            // holds people whose own switch is off); otherwise the person's switch.
+            isMfaEnabled: session.data?.isMfaEnabled === true || session.data?.user?.isMfaEnabled,
             isMfaVerified: session.data?.isMfaVerified,
             ...otherPayload,
         };

@@ -86,3 +86,21 @@ describe('AuthClient — invites', () => {
     expect(seen.every((r) => r.auth?.startsWith('Bearer '))).toBe(true);
   });
 });
+
+describe('AuthClient — own sessions', () => {
+  it('list, end one, end the others: the right routes, with the session token', async () => {
+    const client = newClient();
+    await client.ready();
+    await client.acceptInvite({ acceptanceToken: 'at-1' }); // gives the client a session
+    seen.length = 0;
+    await client.listSessions();
+    await client.revokeSession('s-1');
+    await client.revokeOtherSessions();
+    expect(seen.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /auth/sessions',
+      'DELETE /auth/sessions/s-1',
+      'POST /auth/sessions/revoke-others',
+    ]);
+    expect(seen.every((r) => r.auth?.startsWith('Bearer '))).toBe(true);
+  });
+});

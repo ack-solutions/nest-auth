@@ -7,6 +7,7 @@
     "get-auth-csrf",
     "get-auth-invites",
     "get-auth-me",
+    "get-auth-sessions",
     "get-auth-tenants-lookup",
     "get-auth-user",
     "get-auth-verify-session",
@@ -28,10 +29,12 @@
     "post-auth-reset-password",
     "post-auth-send-email-verification",
     "post-auth-send-phone-verification",
+    "post-auth-sessions-revoke-others",
     "post-auth-signup",
     "post-auth-switch-tenant",
     "post-auth-verify-email",
     "post-auth-verify-forgot-password-otp",
-    "post-auth-verify-phone"
+    "post-auth-verify-phone",
+    "delete-auth-sessions-id"
   ]
 }

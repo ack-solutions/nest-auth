@@ -1,3 +1,4 @@
+import type { ISessionInfo } from '@ackplus/nest-auth-contracts';
 import { JwtService } from '../../core/services/jwt.service';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -90,6 +91,66 @@ export class LogoutService {
             } catch { /* the session is already ended */ }
         }
         return true;
+    }
+
+    // ── The person's own sessions ("your devices") ──────────────────────────
+
+    /** A user's live sessions, newest activity first, without tokens or session data. */
+    async listSessions(userId: string, currentSessionId?: string | null): Promise<ISessionInfo[]> {
+        const sessions = await this.sessionManager.getActiveSessions(userId);
+        const time = (value: unknown) => (value ? new Date(value as any).getTime() : 0);
+        return sessions
+            .map((session) => ({
+                id: session.id,
+                current: !!currentSessionId && session.id === currentSessionId,
+                deviceName: session.deviceName ?? null,
+                userAgent: session.userAgent ?? null,
+                ipAddress: session.ipAddress ?? null,
+                tenantId: (session.data as any)?.tenantId ?? null,
+                createdAt: session.createdAt ?? null,
+                lastActive: session.lastActive ?? null,
+                expiresAt: session.expiresAt ?? null,
+            }))
+            .sort((a, b) => Number(b.current) - Number(a.current) || time(b.lastActive ?? b.createdAt) - time(a.lastActive ?? a.createdAt));
+    }
+
+    /**
+     * End one session of `userId`. A session of somebody else, or one that is
+     * not there, answers the same `false`: an id is never enough to learn that
+     * a session exists.
+     */
+    async revokeOwnSession(userId: string, sessionId: string): Promise<boolean> {
+        if (typeof sessionId !== 'string' || !sessionId) return false;
+        // Only among this person's own sessions. Looking the id up in the store
+        // first would touch a stranger's session (its idle timer, with sliding
+        // expiration) before finding out it is not theirs, and would take any
+        // text a caller sends as a store key.
+        const session = (await this.sessionManager.getUserSessions(userId)).find((s) => s.id === sessionId);
+        if (!session?.id || session.userId !== userId) return false;
+        await this.sessionManager.revokeSession(session.id, 'logout');
+        const user = await this.userRepository.findOne({ where: { id: userId } });
+        if (user) {
+            try {
+                await this.eventEmitter.emitAsync(
+                    NestAuthEvents.LOGGED_OUT,
+                    new LoggedOutEvent({
+                        user,
+                        tenantId: (session.data as any)?.tenantId,
+                        session: session as any,
+                        logoutType: 'user',
+                        reason: 'ended from another device',
+                    }),
+                );
+            } catch { /* the session is already ended */ }
+        }
+        return true;
+    }
+
+    /** End every session of `userId` but `currentSessionId`. Returns how many were ended. */
+    async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
+        const before = (await this.sessionManager.getUserSessions(userId)).filter((s) => s.id !== currentSessionId).length;
+        await this.sessionManager.revokeOtherSessions(userId, currentSessionId, 'logout');
+        return before;
     }
 
     /**

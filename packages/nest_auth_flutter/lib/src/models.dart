@@ -55,6 +55,44 @@ class VerificationState {
   }
 }
 
+/// One of the person's own sessions (`NestAuthClient.listSessions`).
+class SessionInfo {
+  final String id;
+
+  /// The session of this device.
+  final bool current;
+
+  /// A short label, e.g. "Chrome - Mac".
+  final String? deviceName;
+  final String? userAgent;
+  final String? ipAddress;
+  final String? tenantId;
+  final DateTime? createdAt;
+  final DateTime? lastActive;
+
+  const SessionInfo({
+    required this.id,
+    this.current = false,
+    this.deviceName,
+    this.userAgent,
+    this.ipAddress,
+    this.tenantId,
+    this.createdAt,
+    this.lastActive,
+  });
+
+  factory SessionInfo.fromJson(Map<String, dynamic> json) => SessionInfo(
+        id: json['id']?.toString() ?? '',
+        current: json['current'] == true,
+        deviceName: json['deviceName'] as String?,
+        userAgent: json['userAgent'] as String?,
+        ipAddress: json['ipAddress'] as String?,
+        tenantId: json['tenantId'] as String?,
+        createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+        lastActive: DateTime.tryParse(json['lastActive']?.toString() ?? ''),
+      );
+}
+
 /// WebAuthn options from the server, for the platform passkey prompt.
 class PasskeyOptions {
   /// Send back with the prompt's result.

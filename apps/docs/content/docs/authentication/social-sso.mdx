@@ -74,7 +74,9 @@ That single block registers the `google` provider and its `POST /auth/login` han
 | `google` | `{ clientId, clientSecret, redirectUri, audiences? }` |
 | `facebook` | `{ appId, appSecret, redirectUri }` |
 | `apple` | `{ clientId (Service ID), teamId, keyId, privateKey, redirectUri, audiences? }` |
-| `github` | `{ clientId, clientSecret, redirectUri }` |
+| `github` | `{ clientId, clientSecret, redirectUri, userApiUrl?, emailsApiUrl?, tokenCheckUrl? }` |
+
+A token is accepted only when the provider says it was issued to **your** app: a Google ID token or access token must name `google.clientId` or one of `google.audiences` (list your iOS and Android client ids there), and a GitHub token is checked against `github.clientId` / `clientSecret`. A token from another app of the same person is refused.
 
 **4. Get the provider token on the frontend.** Use the provider's own SDK — e.g. `@react-oauth/google`'s `<GoogleLogin>` gives you an ID token in `response.credential`.
 

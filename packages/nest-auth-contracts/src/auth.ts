@@ -53,6 +53,23 @@ export interface INestAuthSession {
     updatedAt?: Date;
 }
 
+/** One of the signed-in person's own sessions, as `GET /auth/sessions` returns it. Never a token. */
+export interface ISessionInfo {
+    id: string;
+    /** `true` for the session this request was made with. */
+    current: boolean;
+    /** A short label: "Chrome - Mac". */
+    deviceName?: string | null;
+    /** The `User-Agent` header the session was created with. */
+    userAgent?: string | null;
+    ipAddress?: string | null;
+    /** The tenant the session is signed in to, when there is one. */
+    tenantId?: string | null;
+    createdAt?: string | Date | null;
+    lastActive?: string | Date | null;
+    expiresAt?: string | Date | null;
+}
+
 export interface INestAuthAccessKey {
     id: string;
     name: string;

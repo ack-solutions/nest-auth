@@ -2,7 +2,7 @@ import { chain } from 'lodash';
 import { IsNull } from 'typeorm';
 import { NestAuthPlatformAccess } from '../../user/entities/platform-access.entity';
 import { NestAuthUserAccess } from '../../user/entities/user-access.entity';
-import { getRolePermissionNames } from './role-mapper.util';
+import { getGrantedPermissionNames } from './role-mapper.util';
 import { NestAuthRole } from '../entities/role.entity';
 import { AuthConfigService } from '../../core/services/auth-config.service';
 import { RequestContext } from '../../request-context';
@@ -38,7 +38,7 @@ export class AccessRoleResolver {
         const roles = Array.from(uniqRoleMap.values());
 
         const permissions = chain(roles)
-            .map((role: any) => getRolePermissionNames(role))
+            .map((role: any) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();
@@ -69,7 +69,7 @@ export class AccessRoleResolver {
 
         const roles: NestAuthRole[] = tenantAccess ?? [];
         const permissions = chain(roles)
-            .map((role: any) => getRolePermissionNames(role))
+            .map((role: any) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();

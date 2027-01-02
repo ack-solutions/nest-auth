@@ -33,15 +33,19 @@ export class PasskeyController {
     /**
      * The user allowed to change passkeys: fully signed in, in person.
      *
-     * - A session that passed the password but not the MFA challenge is refused.
-     *   On an optional-auth route the guard lets it through, and a passkey added
-     *   from it would then sign in without MFA.
+     * - A session that passed the password but not the MFA challenge is refused:
+     *   a passkey added from it would then sign in without MFA.
      * - An API key is refused: a passkey is an interactive credential that would
      *   outlive the key.
      */
     private passkeyOwnerId(): string {
-        const userId = this.currentUserId();
         const request: any = RequestContext.currentRequest();
+        // The guard treats an MFA-pending session as nobody on these
+        // optional-auth routes and leaves this mark.
+        if (request?.mfaPending) {
+            throw new ForbiddenException({ message: 'Finish the multi-factor sign-in first.', code: ERROR_CODES.MFA_REQUIRED });
+        }
+        const userId = this.currentUserId();
         if (request?.authType === 'api-key' || request?.accessKey) {
             throw new ForbiddenException({ message: 'Passkeys cannot be managed with an API key.', code: ERROR_CODES.ACCESS_DENIED });
         }

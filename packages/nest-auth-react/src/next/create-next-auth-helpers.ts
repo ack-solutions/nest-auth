@@ -7,6 +7,7 @@ import {
     ISessionUserData,
     ClientSession,
     classifyAuthFailure,
+    DEFAULT_ENDPOINTS,
 } from '@ackplus/nest-auth-client';
 
 /**
@@ -225,7 +226,7 @@ export function createNextAuthHelpers(config: NextAuthHelpersConfig): NextAuthHe
             }
 
             // Verify the session with the backend
-            const verifyUrl = `${config.baseUrl}${config.endpoints?.verifySession}`;
+            const verifyUrl = `${config.baseUrl.replace(/\/$/, '')}${config.endpoints?.verifySession || DEFAULT_ENDPOINTS.verifySession}`;
             logger.debug(`Verifying session with backend: ${verifyUrl}`, 'NextAuthHelpers');
             
             const response = await fetch(verifyUrl, {
@@ -251,7 +252,14 @@ export function createNextAuthHelpers(config: NextAuthHelpersConfig): NextAuthHe
                 return { user: null, session: null };
             }
 
-            const user = await response.json();
+            // `/auth/verify-session` answers `{ valid, userId, expiresAt }`. An
+            // `endpoints.verifySession` that returns a user object (with `id`)
+            // keeps working.
+            const data = await response.json();
+            if (data?.valid === false || data?.mfaPending === true) {
+                return { user: null, session: null };
+            }
+            const user = { ...data, id: data?.id ?? data?.userId };
             logger.debug(
                 'Session verified successfully',
                 'NextAuthHelpers',

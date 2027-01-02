@@ -31,6 +31,8 @@ export const social: Partial<IAuthModuleOptions> = {
 };
 ```
 
+A token is accepted only when it was issued to this app: a Google ID token or access token must name `google.clientId` or one of `google.audiences`, and a GitHub access token is checked with GitHub using `github.clientId` / `clientSecret` (real values are required; GitHub Enterprise: `github.userApiUrl`, `emailsApiUrl`, and `tokenCheckUrl` to override the check's address). The library does not exchange a GitHub authorization `code`; do that in your own backend route.
+
 Apple also takes `teamId`, `keyId`, `privateKey`, `redirectUri`, and `audiences` (Service ID and iOS bundle ID). Google needs the `google-auth-library` package installed on the backend.
 
 ## Client
