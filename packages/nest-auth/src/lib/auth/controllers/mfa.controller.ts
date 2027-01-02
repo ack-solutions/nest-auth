@@ -1,3 +1,4 @@
+import { RateLimit } from '../../core/decorators/rate-limit.decorator';
 import { Controller, Post, Body, UnauthorizedException, UseGuards, HttpCode, Get, Delete, Param, ForbiddenException } from '@nestjs/common';
 import { SkipMfa, SkipMustChangePassword, SkipEmailVerification, NestAuthUser, ApiValidationError, ApiUnauthorized, ApiForbidden } from '../../core';
 import { NestAuthMFAMethodEnum } from '@ackplus/nest-auth-contracts';
@@ -160,6 +161,7 @@ export class MfaController {
     @ApiResponse({ status: 200, type: NestAuthMfaCodeSentResponseDto })
     @HttpCode(200)
     @Post('challenge')
+    @RateLimit('verificationSend')
     @SkipMfa()
     @UseGuards(NestAuthAuthGuard)
     async challenge(@Body() input: NestAuthSendMfaCodeRequestDto): Promise<NestAuthMfaCodeSentResponseDto> {

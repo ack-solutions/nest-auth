@@ -12,9 +12,41 @@ All packages release together at the same version: the five npm packages
 
 ---
 
-## Unreleased (next: 2.23.0) — your own sessions; invitation-only signup enforced
+## Unreleased (next: 2.23.0) — security review; your own sessions; invitation-only signup enforced
 
-No database change. Upgrading: two options that were not enforced now are. See [2.22.x → 2.23.0](/docs/migration/within-v2#222x--2230--own-sessions-invitation-only-enforced).
+No database change. A review of the whole package before this release found holes that are also in earlier versions, so **upgrade**. Some fixes change behaviour: see [2.22.x → 2.23.0](/docs/migration/within-v2#222x--2230--security-review-own-sessions-invitation-only-enforced).
+
+### Security fixes from the review
+
+- **Fixed (backend, security): a passwordless code never expired and had no wrong-try limit.** The passwordless sign-in checked the code's value only. A code now expires (`otp.codeExpiresIn`, 10 minutes) and dies after `otp.maxAttempts` wrong tries (5), like every other code. It is also bound to the channel and contact it was sent to, so a code sent by email cannot mark a phone number verified. Sign-in tries are now counted per account for rate limiting and lockout, not only per IP.
+- **Fixed (backend, security): Google sign-in with an access token (`type: 'accessToken'`) accepted a token issued to any app.** The token must now be issued to `google.clientId` or one of `google.audiences`. ID tokens were already checked.
+- **Fixed (backend, security): GitHub sign-in accepted a token issued to any GitHub app.** The token is now checked with GitHub against `github.clientId` / `clientSecret` before it is trusted. New option `github.tokenCheckUrl` (GitHub Enterprise follows `userApiUrl` by itself).
+- **Fixed (backend, security): `mfa.required: true` was not enforced by the guard** for people who had not switched MFA on themselves: the sign-in answered `isRequiresMfa: true`, but the access token worked everywhere without the code. The session is now held (`401 MFA_REQUIRED`) until the code is given. Someone with no way to pass the step (TOTP only, no authenticator yet) is not held and the answer says `isRequiresMfa: false`, so they can set one up.
+- **Fixed (backend, security): Redis session store: a session could drop out of its owner's index** (the set of session ids expired with the newest session's first lifetime, and a shorter new sign-in shortened it). "Sign out everywhere", a password change and the session list then no longer reached that session. The index now lives as long as the longest session and is repaired at each renewal.
+- **Fixed (backend, security): a switched-off role (`isActive: false`) still gave its permissions.** `@NestAuthRoles` refused it, `@NestAuthPermissions` did not. A switched-off role now grants nothing, for sessions, API keys and `GET /auth/me`, and no longer satisfies a guard name.
+- **Fixed (backend, security): an API key pinned to a tenant kept working in that tenant after its owner's membership was removed or made inactive** (with no roles). It is now refused with `401 SESSION_REVOKED`, as a session is.
+- **Fixed (backend, security): an authenticator (TOTP) code could be guessed without limit** unless `security.rateLimit` was on. There is now an always-on limit: 10 wrong codes in 15 minutes per person (`429 RATE_LIMITED`); a recovery code still works.
+- **Fixed (backend, security): asking for a new emailed or texted code gave a fresh set of wrong tries**, so the limit per code could be walked around. There is now an always-on limit of 15 wrong codes in 15 minutes per person and kind of code, across new codes.
+- **Fixed (backend, Next.js, security): `GET /auth/verify-session` answered `valid: true` for a session still waiting for its MFA code**, so `getServerAuth` / `withAuth` read it as signed in. The answer now carries `mfaPending: true` and the Next.js helpers treat it as not signed in.
+- **Fixed (backend, security): someone holding only the password could change it** (`POST /auth/change-password` was open to a session still waiting for its MFA code), locking the owner out. The route now needs the completed sign-in.
+- **Fixed (backend, security): on an optional-auth route (`@Auth(true)`) a session still waiting for its MFA code read as the signed-in person.** It is now nobody there.
+- **Fixed (backend):** a passwordless or social sign-in by someone with their **own** MFA switched on answered `isRequiresMfa: false`, and every request was then refused with `401 MFA_REQUIRED`. The answer now says `isRequiresMfa: true`, so the app shows the code step.
+- **Fixed (backend):** removing the last authenticator left MFA on with no method, and the next sign-in was stuck. MFA is now switched off for that person (as a recovery reset already did) and `TWO_FACTOR_DISABLED` is emitted.
+- **Fixed (backend):** a cookie of another script with a stray `%` made every cookie-mode request answer 500. Phone numbers written with spaces were separate accounts for lockout and rate limiting. `POST /auth/mfa/challenge` is now rate limited (`verificationSend`) when rate limiting is on.
+
+### Client fixes from the review
+
+- **Fixed (React, Next.js):** `createNextAuthHelpers({ baseUrl })`, the documented setup, built the verify URL as `…undefined`: `getServerAuth()` never saw a signed-in visitor and `withAuth` always answered 503. It now uses the default `/auth/verify-session`, and `user.id` is set from the answer's `userId`.
+- **Fixed (React):** when a session ended inside the client (the server refused a token renewal during a request of the app), the provider stayed `authenticated` with the old profile. It now goes `unauthenticated` and calls `onUnauthenticated` once. A `logout()` through the provider does not call it.
+- **Fixed (React):** one failed background read of the profile (network, 5xx) after a token renewal wiped roles and permissions, so `RequireRole` / `RequirePermission` refused a signed-in person. The profile is now dropped only when the server refuses it.
+- **Fixed (client):** requests waiting on a token renewal that the server refused got "Refresh cancelled" with no `kind`, and React could sit in `unknown`. They now get the refusal.
+- **Fixed (client):** `attachToFetch` lost the caller's headers when they were a `Headers` instance or an array of pairs.
+- **Fixed (client):** two identical requests in the same millisecond: the second got the plain 401 without a token renewal.
+- **Fixed (client, React):** with `registration.autoLoginAfterSignup: false` (token-in-body mode), `signup()` marked the person signed in with an empty session, and React's `signup()` rejected although the account was made. Cookie mode is unchanged: the answer does not say whether a session was made. The server no longer leaves an unused session behind, and the Flutter controller no longer throws in this case.
+- **Fixed (Flutter):** two requests that got 401 together each sent the same refresh token; the server took the second for a stolen one and ended the session. Renewals are now shared.
+- **Fixed (Flutter):** opening the app offline (or with the server down) showed the sign-in screen. `restore()` now ends in `unauthenticated` only on a 401 / 403; otherwise the status stays as it was (`unknown` at start) with the failure in `lastError`, and `restore()` can be called again. Requests time out after 30 seconds (`NestAuthClient(requestTimeout: …)`); they used to wait for ever.
+
+### Own sessions and signup gating
 
 - **Added (backend, all clients):** a person's own sessions. `GET /auth/sessions`, `DELETE /auth/sessions/:id` and `POST /auth/sessions/revoke-others`, for a "your devices" page. No token is returned; another person's session answers the same `404 SESSION_NOT_FOUND` as one that does not exist; an MFA-pending session and an API key are refused. JS: `listSessions()` / `revokeSession(id)` / `revokeOtherSessions()`; Flutter: the same, with `SessionInfo`. See [Sessions & Tokens](/docs/concepts/sessions-and-tokens#your-devices-a-persons-own-sessions).
 - **Fixed (backend, security):** `registration.requireInvitation: true` did nothing: it was only reported in `client-config`. It now closes every self-service way to make an account: `POST /auth/signup` and a first social sign-in answer `403 INVITATION_REQUIRED`, and a passwordless code for an unknown address makes no account. Invitations and existing accounts are not affected.

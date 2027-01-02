@@ -211,7 +211,8 @@ export class RateLimitService {
         // body would let a signed-in caller add a random `email` to every MFA
         // code guess and never touch its own count; counting only the user would
         // let one account spray guesses at many others.
-        const fromBody = clean(b.credentials?.email ?? b.credentials?.phone ?? b.email ?? b.phone ?? b.identifier);
+        // Spaces are dropped so "+1 555…" and "+1555…" are one account, as at sign-in.
+        const fromBody = clean(b.credentials?.email ?? b.credentials?.phone ?? b.credentials?.identifier ?? b.email ?? b.phone ?? b.identifier)?.replace(/\s+/g, '');
         const user = await this.userOf(req, b);
         return [fromBody, user].filter((x): x is string => !!x);
     }

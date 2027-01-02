@@ -64,7 +64,7 @@ import { FetchAdapter } from '../http/fetch.adapter';
 import { TokenManager } from '../token/token-manager';
 import { decodeJwt, getUserIdFromToken } from '../token/jwt-utils';
 import { EventEmitter, AuthEvents } from './event-emitter';
-import { RefreshQueue, RetryTracker } from './refresh-queue';
+import { RefreshQueue } from './refresh-queue';
 import {
     attachToAxios,
     attachToFetch,
@@ -103,7 +103,6 @@ export class AuthClient {
     private tokenManager: TokenManager;
     private events: EventEmitter<AuthEvents>;
     private refreshQueue: RefreshQueue;
-    private retryTracker: RetryTracker;
     private isAuthenticated: boolean = false;
 
     private session: ClientSession | null = null;
@@ -137,7 +136,6 @@ export class AuthClient {
         // Initialize utilities
         this.events = new EventEmitter<AuthEvents>();
         this.refreshQueue = new RefreshQueue();
-        this.retryTracker = new RetryTracker();
 
         // Load persisted state and emit tokensSet event if tokens are restored
         this.loadPersistedState().then(() => {
@@ -287,13 +285,11 @@ export class AuthClient {
     ): Promise<HttpResponse<T>> {
         const url = this.buildUrl(endpoint);
         const headers = await this.buildHeaders(options);
-        const requestId = this.retryTracker.createRequestId(method, url);
 
         this.log('debug', 'AuthClient.request', {
             url,
             method,
             headers: Object.keys(headers),
-            requestId,
             isCookie: this.tokenManager.isCookieMode(),
         });
 
@@ -327,16 +323,12 @@ export class AuthClient {
         if (
             response.status === 401 &&
             !options?.skipRefresh &&
-            !this.retryTracker.hasRetried(requestId) &&
             this.config.autoRefresh
         ) {
             this.log('debug', '401 received, attempting token refresh');
 
             try {
-                // Mark this request as retried
-                this.retryTracker.markRetried(requestId);
-
-                // Refresh tokens
+                // Refresh tokens (the retry below is sent once, so it cannot loop)
                 await this.refresh();
 
                 // Retry the original request with new token
@@ -800,7 +792,12 @@ export class AuthClient {
             throw this.handleError(response);
         }
 
-        await this.handleAuthResponse(response.data);
+        // `registration.autoLoginAfterSignup: false`: the account exists but there
+        // is no session, and in header mode the answer says so by carrying no
+        // access token. (In cookie mode the body never has one, so it cannot tell.)
+        if (this.tokenManager.isCookieMode() || response.data?.accessToken) {
+            await this.handleAuthResponse(response.data);
+        }
         this.noteVerification(response.data?.verification);
         return response.data;
     }
@@ -852,7 +849,7 @@ export class AuthClient {
      * Clear tokens, in-memory state, persisted state, and emit logout events.
      * Shared by logout() and logoutAll().
      */
-    private async clearAuthState(): Promise<void> {
+    private async clearAuthState(cancelRefresh = true): Promise<void> {
         await this.tokenManager.clearTokens();
         await this.events.emitAsync('tokensRemoved', undefined);
 
@@ -861,8 +858,7 @@ export class AuthClient {
         this.isAuthenticated = false;
 
         await this.persistState();
-        this.refreshQueue.cancel();
-        this.retryTracker.clear();
+        if (cancelRefresh) this.refreshQueue.cancel();
 
         this.events.emit('logout', undefined);
         this.config.onLogout?.();
@@ -978,8 +974,10 @@ export class AuthClient {
                     // directly — NOT logout(), which would POST /auth/logout: a
                     // pointless round trip against a server that just said the
                     // session is dead (and a doomed one when the failure was a
-                    // network error).
-                    await this.clearAuthState();
+                    // network error). The refresh queue is left alone: this IS the
+                    // running refresh, and the callers waiting on it must get the
+                    // rejection thrown below, not a "cancelled" error with no `kind`.
+                    await this.clearAuthState(false);
                 }
                 // On indeterminate: clear nothing, cancel nothing.
                 throw this.handleError(response); // carries statusCode + kind

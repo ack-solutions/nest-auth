@@ -15,6 +15,17 @@ export function getRolePermissionNames(
     return Array.from(permissions).sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * The permissions a role GRANTS: none while the role is switched off.
+ * Use this wherever access is decided; {@link getRolePermissionNames} is what
+ * the role holds (for showing and editing it).
+ */
+export function getGrantedPermissionNames(
+    role: (Pick<NestAuthRole, 'rolePermissions'> & { isActive?: boolean }) | null | undefined,
+): string[] {
+    return role?.isActive === false ? [] : getRolePermissionNames(role);
+}
+
 export function mapRoleToResponse(
     role: NestAuthRole & { tenant?: { id: string; name: string; slug: string } },
 ) {

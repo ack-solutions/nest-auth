@@ -682,6 +682,13 @@ export interface IAuthModuleOptions {
          * `https://api.github.com/user/emails`.
          */
         emailsApiUrl?: string;
+        /**
+         * Override GitHub's "check a token" endpoint, called with the client id
+         * and secret to confirm a token was issued to this app. Defaults to
+         * `https://api.github.com/applications/<clientId>/token`, or the same
+         * path next to a custom `userApiUrl`.
+         */
+        tokenCheckUrl?: string;
     };
     phoneAuth?: {
         enabled: boolean;

@@ -135,6 +135,10 @@ export function AuthProvider({
     // verify-outcome decision needs to know the previous status.
     const statusRef = useRef(status);
     statusRef.current = status;
+    // Above zero while this provider itself ends or checks the session
+    // (`logout`, `logoutAll`, `verifySession`): the client's logout event is then
+    // expected, and must not also be reported through `onUnauthenticated`.
+    const ownSessionEndRef = useRef(0);
 
     const getSessionData = useCallback(async () => {
         setSessionDataLoading(true);
@@ -147,9 +151,16 @@ export function AuthProvider({
             return nextSessionData;
         } catch (err) {
             if (clientRef.current === client) {
-                setSessionData(null);
+                // Only a refusal (401/403) says the profile is no longer ours.
+                // A network failure or 5xx says nothing: every token renewal
+                // reads the profile, and dropping it on one failed read took the
+                // roles and permissions from a person who is still signed in.
+                const signedOut = !client.getIsAuthenticated();
+                if (signedOut || (err as AuthError)?.kind === 'rejected') {
+                    setSessionData(null);
+                }
                 setSession(client.getSession());
-                if (!client.getIsAuthenticated()) {
+                if (signedOut) {
                     setStatus('unauthenticated');
                 }
             }
@@ -161,8 +172,10 @@ export function AuthProvider({
 
     // Subscribe to client events
     useEffect(() => {
-        const unsubscribeRefreshSessionData = client.onRefreshSessionData(async () => {
-            await getSessionData();
+        // The client emits these two without awaiting the listeners, so a failed
+        // read must be caught here. It is already in `error` (the error event).
+        const unsubscribeRefreshSessionData = client.onRefreshSessionData(() => {
+            getSessionData().catch(() => undefined);
         });
 
         const unsubscribeError = client.onError((err) => {
@@ -174,8 +187,21 @@ export function AuthProvider({
                 await Promise.resolve(onTokensSet(tokens));
             }
         });
-        const unsubscribeTokenRefreshed = client.onTokenRefreshed(async () => {
-            await getSessionData();
+        const unsubscribeTokenRefreshed = client.onTokenRefreshed(() => {
+            getSessionData().catch(() => undefined);
+        });
+
+        // The session ended inside the client, for example the server refused a
+        // token renewal during some request of the app.
+        const unsubscribeLogout = client.onLogout(() => {
+            if (clientRef.current !== client) return;
+            const wasSignedOut = statusRef.current === 'unauthenticated';
+            setSessionData(null);
+            setSession(null);
+            setStatus('unauthenticated');
+            if (ownSessionEndRef.current === 0 && !wasSignedOut) {
+                onUnauthenticatedRef.current?.();
+            }
         });
 
         const unsubscribeTokensRemoved = client.onTokensRemoved(async () => {
@@ -188,6 +214,7 @@ export function AuthProvider({
             unsubscribeError();
             unsubscribeTokensSet();
             unsubscribeTokenRefreshed();
+            unsubscribeLogout();
             unsubscribeTokensRemoved();
             unsubscribeRefreshSessionData();
         };
@@ -264,7 +291,11 @@ export function AuthProvider({
         setError(null);
         try {
             const response = await client.signup(dto);
-            await getSessionData();
+            // `registration.autoLoginAfterSignup: false` creates the account
+            // without a session, so there is no profile to read.
+            if (client.getIsAuthenticated()) {
+                await getSessionData();
+            }
             return response;
         } catch (err) {
             setError(err as AuthError);
@@ -274,6 +305,7 @@ export function AuthProvider({
 
     const logout = useCallback(async () => {
         setError(null);
+        ownSessionEndRef.current++;
         try {
             await client.logout();
             setSessionData(null);
@@ -284,11 +316,14 @@ export function AuthProvider({
             setSessionData(null);
             setSession(null);
             setStatus('unauthenticated');
+        } finally {
+            ownSessionEndRef.current--;
         }
     }, [client]);
 
     const logoutAll = useCallback(async (): Promise<IMessageResponse> => {
         setError(null);
+        ownSessionEndRef.current++;
         try {
             const response = await client.logoutAll();
             setSessionData(null);
@@ -302,6 +337,8 @@ export function AuthProvider({
             setStatus('unauthenticated');
             setError(err as AuthError);
             throw err;
+        } finally {
+            ownSessionEndRef.current--;
         }
     }, [client]);
 
@@ -325,6 +362,7 @@ export function AuthProvider({
         // { valid: false } ONLY on a definitive rejection and THROWS (with
         // `error.kind`) on anything indeterminate.
         let outcome: VerifyOutcome;
+        ownSessionEndRef.current++;
         try {
             outcome = verifyOutcomeFromResult(await client.verifySession());
         } catch (err) {
@@ -332,6 +370,8 @@ export function AuthProvider({
             // error is indeterminate, so we never redirect on a network/server
             // failure.
             outcome = verifyOutcomeFromError(err as AuthError);
+        } finally {
+            ownSessionEndRef.current--;
         }
 
         // The provider moved to another client while this verify was in flight;

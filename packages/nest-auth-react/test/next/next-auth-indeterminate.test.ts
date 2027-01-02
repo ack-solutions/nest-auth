@@ -137,3 +137,46 @@ describe('SSR hydration (resolveInitialStatus) — an outage must NOT hydrate as
         expect(resolveInitialStatus(initial)).toBe('unauthenticated');
     });
 });
+
+/**
+ * The documented setup passes only `baseUrl`, and the real `/auth/verify-session`
+ * answers `{ valid, userId, expiresAt }`, not a user object.
+ */
+describe('getServerAuth — documented setup (no `endpoints`), real verify-session answer', () => {
+    let realServer: Server;
+    let realBaseUrl: string;
+    let seenUrl: string | undefined;
+
+    beforeAll(async () => {
+        realServer = createServer((req, res) => {
+            seenUrl = req.url;
+            res.setHeader('Content-Type', 'application/json');
+            if (req.url !== '/auth/verify-session') {
+                res.statusCode = 404;
+                return res.end(JSON.stringify({ message: 'Cannot GET' }));
+            }
+            res.statusCode = 200;
+            res.end(JSON.stringify({ valid: true, userId: 'u1', expiresAt: '2030-01-01T00:00:00.000Z' }));
+        });
+        await new Promise<void>((r) => realServer.listen(0, '127.0.0.1', () => r()));
+        realBaseUrl = `http://127.0.0.1:${(realServer.address() as any).port}`;
+    });
+
+    afterAll(async () => {
+        await new Promise<void>((r) => realServer.close(() => r()));
+    });
+
+    it('asks the default verify-session path and maps userId', async () => {
+        const auth = await createNextAuthHelpers({ baseUrl: realBaseUrl }).getServerAuth(reqWithToken as any);
+        expect(seenUrl).toBe('/auth/verify-session');
+        expect(auth.indeterminate).toBeFalsy();
+        expect(auth.user?.id).toBe('u1');
+        expect(auth.session?.userId).toBe('u1');
+    });
+
+    it('withAuth runs the handler for a signed-in visitor', async () => {
+        const handler = async () => new Response('secret', { status: 222 });
+        const res: Response = await createNextAuthHelpers({ baseUrl: realBaseUrl }).withAuth(handler)(reqWithToken as any);
+        expect(res.status).toBe(222);
+    });
+});

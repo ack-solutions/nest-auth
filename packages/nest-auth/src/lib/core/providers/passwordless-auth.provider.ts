@@ -13,7 +13,14 @@ import {
 import { normalizedEmail, normalizedPhone } from '../../utils';
 import { NestAuthOTP } from '../../auth/entities/otp.entity';
 import { NestAuthOTPTypeEnum } from '@ackplus/nest-auth-contracts';
+import { validateAndConsumeOtp } from '../../auth/services/otp-flow.service';
 import { PasswordlessOtpCredentialsDto } from '../../auth/dto/credentials/passwordless-otp-credentials.dto';
+
+/** What a passwordless code is bound to: the channel and the contact it was sent to. */
+export function passwordlessBinding(channel: 'email' | 'sms', identifier: string): string {
+    const contact = channel === 'email' ? normalizedEmail(identifier.trim()) : normalizedPhone(identifier.trim());
+    return `${channel}:${contact}`;
+}
 
 /**
  * Passwordless login (email/SMS OTP or magic link). Registered from AuthModule when
@@ -59,35 +66,32 @@ export class PasswordlessAuthProvider extends BaseAuthProvider {
             }
             const { identity, providerUserId } = found;
 
-            const ok = await this.consumeOtp(
-                identity.userId,
-                NestAuthOTPTypeEnum.PASSWORDLESS_LOGIN,
+            // Expiry, the wrong-try limit and the contact binding all apply: the
+            // code is bound to the channel and contact it was sent to, so a code
+            // sent by email cannot be presented as proof of a phone number.
+            await validateAndConsumeOtp(this.otpRepository, {
+                userId: identity.userId,
+                type: NestAuthOTPTypeEnum.PASSWORDLESS_LOGIN,
                 code,
-            );
-            if (ok) {
-                const user = identity.user;
-                // Entering an OTP delivered to email/SMS proves channel
-                // ownership — same signal as a verification flow. Surface it
-                // so the auth service can lift `*VerifiedAt` if not already.
-                //
-                // BUG FIX (B-10): `userId` must be the user's UUID, not the
-                // providerUserId (email/phone). The email/phone providers return
-                // `identity.user.id`; this provider returned `providerUserId`,
-                // which broke `AuthService.login`'s `findIdentityByUserId(userId)`
-                // lookup (post-B-7) → every passwordless login failed with 401.
-                return {
-                    userId: user.id,
-                    email: user.email,
-                    phone: user.phone,
-                    emailVerified: ch === 'email',
-                    phoneVerified: ch === 'sms',
-                    metadata: user,
-                };
-            }
+                bindTo: passwordlessBinding(ch, providerUserId),
+                maxAttempts: this.options.otp?.maxAttempts,
+            });
+
+            const user = identity.user;
+            // Entering an OTP delivered to email/SMS proves channel ownership.
+            // `userId` must be the user's UUID, not the email/phone.
+            return {
+                userId: user.id,
+                email: user.email,
+                phone: user.phone,
+                emailVerified: ch === 'email',
+                phoneVerified: ch === 'sms',
+                metadata: user,
+            };
         }
 
         throw new BadRequestException({
-            message: 'Invalid or expired code',
+            message: 'Invalid verification code',
             code: ERROR_CODES.VERIFICATION_CODE_INVALID,
         });
     }
@@ -166,22 +170,5 @@ export class PasswordlessAuthProvider extends BaseAuthProvider {
 
     getRequiredFields(): string[] {
         return ['identifier', 'code', 'channels'];
-    }
-
-    /**
-     * Find and validate an OTP of the given type; marks it used when valid.
-     */
-    private async consumeOtp(userId: string, type: NestAuthOTPTypeEnum, plainCode: string): Promise<boolean> {
-        const candidates = await this.otpRepository.find({
-            where: { userId, type },
-            order: { createdAt: 'DESC' },
-        });
-        for (const otp of candidates) {
-            if (await otp.validateCode(plainCode)) {
-                await otp.remove();
-                return true;
-            }
-        }
-        return false;
     }
 }

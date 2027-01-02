@@ -88,7 +88,8 @@ Keep the existing form. Add one branch after `login()` for `isRequiresMfa`, a co
 ## Policy choices
 
 - **Optional per user** (default): `required: false`; each user turns it on.
-- **Mandatory:** `required: true`. Every existing user is sent through enrolment at next login, so confirm before enabling it on a live app.
+- **Mandatory:** `required: true`. Every existing user is sent through enrolment at next login, so confirm before enabling it on a live app. The session is held (`401 MFA_REQUIRED` on every guarded route) until the code is given, so the app must show the code step when the sign-in answers `isRequiresMfa: true`. A person with no method to pass it (TOTP only, no authenticator yet) is let in: send them to set one up. Passwordless and social sign-ins skip this app-wide rule, but never a person's own MFA.
+- **Limits:** an emailed or texted code dies after `otp.maxAttempts` wrong tries; authenticator codes allow 10 wrong tries in 15 minutes per person (`429 RATE_LIMITED`), always on. `POST /auth/change-password` needs the completed sign-in, so do the MFA step first.
 - **Only for some users** (admins, a tenant): keep `required: false` and enforce it in the app, for example a guard on admin routes that checks the user's MFA status.
 
 In React all functions above are on `useNestAuth()`.

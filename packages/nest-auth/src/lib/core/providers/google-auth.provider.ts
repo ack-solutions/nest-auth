@@ -93,6 +93,16 @@ export class GoogleAuthProvider extends SocialAuthProvider {
                 // 1) Basic validation
                 const tokenInfo = await client.getTokenInfo(token);
 
+                // The token must have been issued to THIS app (or a listed
+                // audience). An access token from any other Google app the
+                // person authorised also passes getTokenInfo and carries the
+                // same `sub`, so without this it would sign them in here.
+                const allowed = [currentConfig.clientId, ...(currentConfig.audiences ?? [])].filter(Boolean);
+                const issuedTo = [(tokenInfo as any).aud, (tokenInfo as any).azp].filter(Boolean);
+                if (!issuedTo.some((id) => allowed.includes(id))) {
+                    throw new UnauthorizedException('Google access token was not issued to this application');
+                }
+
                 // 2) Fetch profile from userinfo endpoint (use plain fetch/axios)
                 const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
                     headers: {

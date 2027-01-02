@@ -141,6 +141,23 @@ describe('API key — per-request session (ISOLATED: one membership per user)', 
         expect(who.body.tenantId).toBe(acmeId);
     });
 
+    it('a PINNED key is refused once its owner is no longer an active member of that tenant', async () => {
+        const pinned = await keys.createAccessKey(userId, 'pinned-then-removed', { tenantId: acmeId });
+        expect((await withKey(handle, 'get', '/key-scope/whoami', pinned)).status).toBe(200);
+
+        const access = await NestAuthUserAccess.findOne({ where: { userId, tenantId: acmeId } });
+        access!.status = NestAuthUserAccessStatusEnum.INACTIVE;
+        await access!.save();
+        try {
+            // Was: 200, still acting in the tenant (with no roles).
+            expect((await withKey(handle, 'get', '/key-scope/whoami', pinned)).status).toBe(401);
+        } finally {
+            access!.status = NestAuthUserAccessStatusEnum.ACTIVE;
+            await access!.save();
+        }
+        expect((await withKey(handle, 'get', '/key-scope/whoami', pinned)).status).toBe(200);
+    });
+
     it('session-mutating endpoints treat a key as "no session"', async () => {
         const res = await withKey(handle, 'post', '/auth/logout', key);
         expect(res.status).toBeLessThan(500);

@@ -40,6 +40,7 @@ import { UserRefreshTokenEvent } from '../events/user-refresh-token.event';
 import { LoggedOutEvent } from '../events/logged-out.event';
 import { LoggedOutAllEvent } from '../events/logged-out-all.event';
 import { AuthProviderUser, BaseAuthProvider } from '../../core/providers/base-auth.provider';
+import { passwordlessBinding } from '../../core/providers/passwordless-auth.provider';
 import { AuthProviderRegistryService } from '../../core/services/auth-provider-registry.service';
 import { TenantService } from '../../tenant/services/tenant.service';
 import { DebugLoggerService } from '../../core/services/debug-logger.service';
@@ -51,7 +52,7 @@ import { UserService } from '../../user/services/user.service';
 import { NEST_AUTH_TENANT_CONTEXT_SERVICE } from '../../auth.constants';
 import { ITenantContextService } from '../../tenant/tenant-context/tenant-context.interface';
 import { IAuthModuleOptions } from '../../core/interfaces/auth-module-options.interface';
-import { getRolePermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
+import { getGrantedPermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
 import { normalizedEmail, normalizedPhone } from '../../utils';
 import { OtpFlowService } from './otp-flow.service';
 import { LogoutService } from './logout.service';
@@ -302,6 +303,9 @@ export class AuthService {
             const autoLoginAfterSignup = this.authConfig.registration?.autoLoginAfterSignup !== false; // default: true
 
             if (!autoLoginAfterSignup) {
+                // Its tokens are not handed out, so the session made above must
+                // not stay: it would sit in the person's session list unused.
+                await this.sessionManager.revokeSession(session.id, 'logout').catch(() => undefined);
                 // Return success message without tokens - user must login separately
                 const response: any = {
                     message: 'Account created successfully. Please login.',
@@ -666,8 +670,13 @@ export class AuthService {
 
         if (!provider.skipMfa) {
             isRequiresMfa = await this.mfaService.isRequiresMfa(authUser.id);
+        } else {
+            // A way in that skips the second step (social, passwordless) skips
+            // the app-wide `mfa.required`, never the person's OWN switch: the
+            // guard holds their session either way, so the answer must say so
+            // (it said "no second step" and every request was then refused).
+            isRequiresMfa = await this.mfaService.isMfaEnabled(authUser.id);
         }
-        user.isMfaEnabled = isRequiresMfa;
 
         if (guard && (platformAccess || userAccess)) {
             let guardRoles: NestAuthRole[] = [];
@@ -677,7 +686,7 @@ export class AuthService {
                 guardRoles = userAccess?.roles ?? [];
             }
 
-            const isExistsGuard = guardRoles.some(r => r.guard === guard);
+            const isExistsGuard = guardRoles.some(r => r.isActive !== false && r.guard === guard);
             if (!isExistsGuard) {
                 throw new UnauthorizedException({
                     message: 'Invalid credentials',
@@ -698,6 +707,11 @@ export class AuthService {
             });
         }
 
+        // A passkey the device verified has already marked the session complete.
+        if (isRequiresMfa && session.data?.isMfaVerified === true) {
+            isRequiresMfa = false;
+        }
+
         if (isRequiresMfa) {
             isTrusted = await this.checkTrustedDevice(user);
 
@@ -705,8 +719,18 @@ export class AuthService {
                 isRequiresMfa = false;
             }
 
+            // The session is held until the second step is passed. Someone with
+            // no way to pass it (`mfa.required`, TOTP only, no device yet) is
+            // not held: they could never get in to set one up.
+            const canChallenge = isTrusted || (await this.mfaService.getEnabledMethods(authUser.id)).length > 0;
+            // ...and the answer must not send them to a code screen with no
+            // method on it. (Someone whose OWN switch is on stays held.)
+            if (!canChallenge && !authUser.isMfaEnabled) {
+                isRequiresMfa = false;
+            }
+
             session = await this.sessionManager.updateSession(session.id, {
-                data: { ...session.data, isMfaEnabled: true, isMfaVerified: isTrusted }
+                data: { ...session.data, isMfaEnabled: canChallenge, isMfaVerified: isTrusted }
             });
         }
 
@@ -947,6 +971,8 @@ export class AuthService {
                 userId: user.id,
                 type: NestAuthOTPTypeEnum.PASSWORDLESS_LOGIN,
                 replaceExisting: true,
+                // Bound to where it is sent, so it only proves that contact.
+                bindTo: passwordlessBinding(input.channel, input.identifier),
             });
 
             await this.eventEmitter.emitAsync(
@@ -1185,7 +1211,7 @@ export class AuthService {
         const rolesWithPermissions = userAccess?.roles ?? [];
 
         const permissions = chain(rolesWithPermissions)
-            .map((role) => getRolePermissionNames(role))
+            .map((role) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();
@@ -1219,7 +1245,7 @@ export class AuthService {
             rolesWithPermissions = userAccess?.roles ?? [];
         }
         const permissions = chain(rolesWithPermissions)
-            .map((role) => getRolePermissionNames(role))
+            .map((role) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();
@@ -1499,7 +1525,7 @@ export class AuthService {
                 roles = userAccess?.roles ?? [];
             }
             const permissions = chain(roles)
-                .map((role: any) => getRolePermissionNames(role))
+                .map((role: any) => getGrantedPermissionNames(role))
                 .flatten()
                 .uniq()
                 .value();

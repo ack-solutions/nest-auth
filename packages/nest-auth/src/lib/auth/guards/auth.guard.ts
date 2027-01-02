@@ -30,7 +30,7 @@ export const ROLES_CHANGED_HEADER = 'x-nest-auth-roles-changed';
 import { mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
 import { NestAuthUserAccessStatusEnum } from '@ackplus/nest-auth-contracts';
 import { RequestContext } from '../../request-context/request-context';
-import { getRolePermissionNames } from '../../role/utils/role-mapper.util';
+import { getGrantedPermissionNames } from '../../role/utils/role-mapper.util';
 
 /**
  * NestAuthAuthGuard
@@ -406,7 +406,14 @@ export class NestAuthAuthGuard implements CanActivate {
                 });
             }
 
-            await this.checkMfa(context, payload, isOptional);
+            // On an optional route a session that has not passed its second step
+            // is nobody: it must not read as the signed-in person.
+            if (!(await this.checkMfa(context, payload, isOptional))) {
+                this.resetAuth(request);
+                // For a route that wants to say "finish signing in" instead of "sign in".
+                request.mfaPending = true;
+                return false;
+            }
 
             if (config.guards?.afterAuth && session.data?.user) {
                 await config.guards.afterAuth(request, session.data.user, session);
@@ -527,7 +534,9 @@ export class NestAuthAuthGuard implements CanActivate {
             return true;
         } catch (error) {
             if (isOptional) {
-                return true;
+                // A refused key is nobody on an optional route, not its owner.
+                this.resetAuth(request);
+                return false;
             } else {
                 throw error;
             }
@@ -549,7 +558,7 @@ export class NestAuthAuthGuard implements CanActivate {
      *
      * Roles/permissions come from that one membership — the same rows sign-in
      * reads — and only from ACTIVE memberships. A pinned key whose membership
-     * has gone inactive keeps its tenant but carries no grants.
+     * is gone or inactive is refused.
      */
     private async buildAccessKeySession(accessKey: any): Promise<any> {
         const user = accessKey.user;
@@ -561,8 +570,17 @@ export class NestAuthAuthGuard implements CanActivate {
         let roles: any[] = [];
 
         if (accessKey.tenantId) {
+            // A key pinned to a tenant works only while its owner is an active
+            // member there, as a signed-in session does.
+            const membership = activeAccesses.find((access) => access.tenantId === accessKey.tenantId);
+            if (!membership) {
+                throw new UnauthorizedException({
+                    message: 'This API key no longer has access to its tenant',
+                    code: ERROR_CODES.SESSION_REVOKED,
+                });
+            }
             tenantId = accessKey.tenantId;
-            roles = activeAccesses.find((access) => access.tenantId === tenantId)?.roles ?? [];
+            roles = membership.roles ?? [];
         } else if (activeAccesses.length === 1) {
             tenantId = activeAccesses[0].tenantId ?? null;
             roles = activeAccesses[0].roles ?? [];
@@ -579,7 +597,7 @@ export class NestAuthAuthGuard implements CanActivate {
 
         const permissions = new Set<string>();
         for (const role of roles) {
-            for (const name of getRolePermissionNames(role)) permissions.add(name);
+            for (const name of getGrantedPermissionNames(role)) permissions.add(name);
         }
 
         return {
@@ -600,7 +618,7 @@ export class NestAuthAuthGuard implements CanActivate {
         };
     }
 
-    private async checkMfa(context: ExecutionContext, payload: JWTTokenPayload, isOptional: boolean = false): Promise<void> {
+    private async checkMfa(context: ExecutionContext, payload: JWTTokenPayload, isOptional: boolean = false): Promise<boolean> {
         // Check if MFA should be skipped
         const skipMfa = this.reflector.getAllAndOverride<boolean>(SKIP_MFA_KEY, [
             context.getHandler(),
@@ -615,7 +633,7 @@ export class NestAuthAuthGuard implements CanActivate {
         if (isMfaEnabled && !isMfaVerified && !skipMfa) {
             this.debugLogger.warn('MFA verification required but not verified', 'AuthGuard');
             if (isOptional) {
-                return;
+                return false;
             } else {
                 throw new UnauthorizedException({
                     message: 'Multi-factor authentication is required',
@@ -623,6 +641,7 @@ export class NestAuthAuthGuard implements CanActivate {
                 });
             }
         }
+        return true;
     }
 
     /** Live session roles apply to sessions createSessionFromUser shaped, unless switched off. */
@@ -879,6 +898,7 @@ export class NestAuthAuthGuard implements CanActivate {
         if (requiredGuard) {
             const userGuards = uniq(
                 rolesForAuth
+                    .filter((role: any) => role?.isActive !== false) // a switched-off role opens no guard
                     .map((role: any) => role?.guard)
                     .filter((guard: any) => guard) // Remove undefined/null guards
             );
@@ -974,7 +994,7 @@ export class NestAuthAuthGuard implements CanActivate {
             // Skip inactive roles
             if (role?.isActive === false) return;
 
-            getRolePermissionNames(role).forEach((permission) => permissions.add(permission));
+            getGrantedPermissionNames(role).forEach((permission) => permissions.add(permission));
         });
 
         return Array.from(permissions);

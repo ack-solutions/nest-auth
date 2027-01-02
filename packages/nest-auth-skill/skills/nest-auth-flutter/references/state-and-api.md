@@ -122,3 +122,7 @@ A failed request is not always a logout: only treat the user as signed out when 
 ## Lifecycle
 
 `auth.restore()` on app start; `auth.logout()` clears tokens even if the server call fails; `authClient.close()` releases the HTTP client when the app shuts down (rarely needed).
+
+## Starting offline
+
+If the server cannot be reached at start (no network, a timeout, a 5xx), `restore()` keeps the stored tokens, leaves `status` at `unknown` and puts the failure in `lastError`: show a retry and call `restore()` again. Only a 401 or 403 ends in `unauthenticated`. A request fails with `TimeoutException` after `requestTimeout` (30 seconds by default, `NestAuthClient(requestTimeout: …)`).

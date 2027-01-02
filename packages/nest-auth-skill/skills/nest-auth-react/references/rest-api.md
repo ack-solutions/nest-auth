@@ -24,7 +24,7 @@ A 401 on a protected call means: refresh once, retry once, and only then treat t
 | `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others` | — | the person's own sessions ("your devices"); never a token; `404 SESSION_NOT_FOUND` for one that is not theirs |
 | `POST /auth/refresh-token` | `{ refreshToken }` in header mode | |
 | `GET /auth/me` | — | user + roles + permissions |
-| `GET /auth/verify-session` | — | `{ valid, userId, expiresAt }` |
+| `GET /auth/verify-session` | — | `{ valid, userId, expiresAt }`, plus `mfaPending: true` while the sign-in waits for its MFA code |
 | `GET /auth/client-config` | — | public: what the backend has enabled |
 | `POST /auth/passwordless/send` | `{ identifier, channel: 'email' \| 'sms', tenantId? }` | then login with `providerName: 'passwordless'` |
 | `POST /auth/forgot-password` | `{ email? , phone?, tenantId? }` | ISOLATED needs `tenantId` unless `tenant.discoverOnLogin.passwordReset` |

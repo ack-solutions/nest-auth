@@ -12,7 +12,7 @@ import { RequestContext } from '../../request-context/request-context';
 import { NestAuthUser } from '../../user/entities/user.entity';
 import { v4 as uuidv4 } from 'uuid';
 import ms from 'ms';
-import { getRolePermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
+import { getGrantedPermissionNames, mapRoleToSessionSnapshot } from '../../role/utils/role-mapper.util';
 import { AccessRoleResolver } from '../../role/utils/access-role-resolver.util';
 import { NestAuthRole } from '../../role/entities/role.entity';
 import { NestAuthUserAccess } from '../../user/entities/user-access.entity';
@@ -252,7 +252,15 @@ export class SessionManagerService {
      * Update session data
      */
     async updateSession(sessionId: string, updates: Partial<NestAuthSession>): Promise<NestAuthSession> {
-        return await this.store.update(sessionId, updates);
+        const updated = await this.store.update(sessionId, updates);
+        if (!updated) {
+            // Ended a moment ago (a sign-out racing a renewal).
+            throw new UnauthorizedException({
+                message: 'Session not found',
+                code: ERROR_CODES.SESSION_NOT_FOUND,
+            });
+        }
+        return updated;
     }
 
     /**
@@ -512,7 +520,7 @@ export class SessionManagerService {
            
         }
         permissions = chain(roles)
-            .map((role: any) => getRolePermissionNames(role))
+            .map((role: any) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();

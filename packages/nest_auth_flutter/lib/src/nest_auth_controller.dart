@@ -1,11 +1,17 @@
 import 'package:flutter/foundation.dart';
 
+import 'exceptions.dart';
 import 'models.dart';
 import 'nest_auth_client.dart';
 
 /// Coarse authentication state for driving your widget tree.
 enum AuthStatus {
   /// Not determined yet — call [NestAuthController.restore] on app start.
+  ///
+  /// Also the state after a `restore()` that could not reach the server (no
+  /// network, a timeout, a server error): the stored tokens are kept,
+  /// [NestAuthController.lastError] has the failure, and `restore()` can be
+  /// called again.
   unknown,
 
   /// A valid session is present.
@@ -77,12 +83,24 @@ class NestAuthController extends ChangeNotifier {
   Object? get lastError => _lastError;
 
   /// Restore a persisted session on app start: if tokens exist, load the user.
+  ///
+  /// Only a rejection by the server (401 or 403) ends in
+  /// [AuthStatus.unauthenticated]. Any other failure (no network, a timeout, a
+  /// server error) keeps the stored tokens and leaves [status] as it was,
+  /// with the failure in [lastError]: call `restore()` again to retry.
   Future<void> restore() async {
+    _lastError = null;
     if (await client.isAuthenticated) {
       try {
         await _loadUser(notify: false);
-      } catch (_) {
-        _status = AuthStatus.unauthenticated;
+      } on NestAuthException catch (e) {
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          _status = AuthStatus.unauthenticated;
+        } else {
+          _lastError = e;
+        }
+      } catch (e) {
+        _lastError = e;
       }
     } else {
       _status = AuthStatus.unauthenticated;
@@ -98,7 +116,11 @@ class NestAuthController extends ChangeNotifier {
   }) =>
       _run(() async {
         await client.signup(email: email, phone: phone, password: password);
-        await _loadUser(notify: false);
+        // `registration.autoLoginAfterSignup: false` makes the account without
+        // a session: there is nobody to load.
+        if (await client.isAuthenticated) {
+          await _loadUser(notify: false);
+        }
       });
 
   /// Log in with a provider (default `email`).

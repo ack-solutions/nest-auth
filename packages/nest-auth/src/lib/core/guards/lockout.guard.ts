@@ -27,8 +27,9 @@ export class LockoutGuard implements CanActivate {
         const res: any = http.getResponse();
 
         const body = req?.body ?? {};
-        const identifier: string | undefined =
-            body.credentials?.email ?? body.credentials?.phone ?? body.email ?? body.phone ?? body.identifier;
+        const raw =
+            body.credentials?.email ?? body.credentials?.phone ?? body.credentials?.identifier ?? body.email ?? body.phone ?? body.identifier;
+        const identifier: string | undefined = typeof raw === 'string' ? raw : undefined;
 
         const { locked, retryAfter } = this.lockout.check(identifier, req?.ip);
         if (locked) {

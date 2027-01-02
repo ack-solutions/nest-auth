@@ -17,7 +17,11 @@ NestAuthModule.forRoot({
 });
 ```
 
-GitHub OAuth uses the standard OAuth 2.0 authorization-code flow. The library exchanges the code server-side using the client secret — your client never sees the secret.
+The backend takes a GitHub **access token** and checks two things with GitHub: that the token was issued to **your** OAuth app (GitHub's "check a token" call, made with `clientId` and `clientSecret`), and who it belongs to. A token from any other GitHub app is refused, so `clientId` and `clientSecret` must be your app's real values.
+
+The library does not exchange an authorization `code`: that needs the client secret, so do it in a route of your own backend and send the resulting access token to `POST /auth/login`.
+
+GitHub Enterprise: set `userApiUrl` (`https://<host>/api/v3/user`) and `emailsApiUrl`; the token check follows `userApiUrl`. `tokenCheckUrl` overrides it for a proxy.
 
 ## Endpoint
 
@@ -25,13 +29,11 @@ GitHub OAuth uses the standard OAuth 2.0 authorization-code flow. The library ex
 |---|---|---|
 | `POST` | `/auth/login` | `{ providerName: 'github', credentials: { token } }` |
 
-Where `token` is either:
-- The OAuth access token (if you completed the OAuth dance on the frontend), or
-- The authorization code (the library will exchange it).
+Where `token` is the OAuth access token of your GitHub app.
 
 ## Client call
 
-The simplest path is to do the redirect yourself, then send the resulting code/token to the backend:
+Do the redirect yourself, exchange the code in your own backend route, then send the access token to the backend:
 
 ```tsx
 function GitHubSignIn() {
@@ -55,7 +57,10 @@ function GitHubCallbackPage() {
   useEffect(() => {
     const code = params.get('code');
     if (!code) return;
-    login({ providerName: 'github', credentials: { token: code } })
+    // Your own route: exchanges the code with GitHub (it holds the client secret).
+    fetch('/api/github/exchange', { method: 'POST', body: JSON.stringify({ code }), headers: { 'Content-Type': 'application/json' } })
+      .then((r) => r.json())
+      .then(({ accessToken }) => login({ providerName: 'github', credentials: { token: accessToken } }))
       .then(() => navigate('/'));
   }, [params]);
 }

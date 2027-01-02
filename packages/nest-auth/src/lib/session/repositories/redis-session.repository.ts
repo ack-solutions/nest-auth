@@ -141,6 +141,22 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
         return `${this.userSessionsPrefix}${userId}`;
     }
 
+    /**
+     * The TTL to put on a user's session-id set so it lives as long as their
+     * LONGEST session, or undefined to leave it as it is. It is only ever
+     * lengthened: "sign out everywhere", a password change and the session list
+     * all find sessions through this set, so a set that expires before a
+     * session does leaves that session impossible to end. (Ids of sessions
+     * that expired earlier are pruned on every read.)
+     */
+    private async indexTtlFor(userSessionsKey: string, ttlSeconds?: number): Promise<number | undefined> {
+        if (!ttlSeconds) return undefined;
+        const current = await this.redis.ttl(userSessionsKey);
+        // -2: no set yet. -1: a set with no expiry (leave it). Otherwise seconds left.
+        if (current === -1) return undefined;
+        return current < ttlSeconds ? ttlSeconds : undefined;
+    }
+
     private getTtlSeconds(expiresAt?: Date): number | undefined {
         if (expiresAt instanceof Date) {
             const ttl = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
@@ -203,17 +219,18 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
         const { id, ...sessionWithoutId } = sessionData;
         const serialized = this.serializeSession(sessionWithoutId);
 
+        const ttlSeconds = this.getTtlSeconds(session.expiresAt);
+        const indexTtl = await this.indexTtlFor(userSessionsKey, ttlSeconds);
+
         const pipeline = this.redis.pipeline();
         pipeline.hset(sessionKey, serialized);
         pipeline.sadd(userSessionsKey, sessionId);
 
-        const ttlSeconds = this.getTtlSeconds(session.expiresAt);
         if (ttlSeconds) {
             pipeline.expire(sessionKey, ttlSeconds);
-            // The user's session-id set lives as long as their newest session,
-            // so an account that stops signing in leaves nothing behind. (Ids
-            // of sessions that expired earlier are pruned on every read.)
-            pipeline.expire(userSessionsKey, ttlSeconds);
+        }
+        if (indexTtl) {
+            pipeline.expire(userSessionsKey, indexTtl);
         }
 
         const results = await pipeline.exec();
@@ -337,6 +354,13 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
                 return await this.findById(sessionId);
             }
 
+            // A session ended a moment ago (sign-out racing a renewal) is gone:
+            // writing to it would bring back a half-made key that never expires.
+            const userId = await this.redis.hget(sessionKey, 'userId');
+            if (!userId) {
+                return await this.findById(sessionId);
+            }
+
             const pipeline = this.redis.pipeline();
             pipeline.hset(sessionKey, serialized);
 
@@ -344,6 +368,15 @@ export class RedisSessionStore extends BaseSessionRepository implements OnModule
                 const ttlSeconds = this.getTtlSeconds(new Date(updates.expiresAt));
                 if (ttlSeconds) {
                     pipeline.expire(sessionKey, ttlSeconds);
+                }
+                // A renewed session lives longer, so its owner's set must too.
+                // The id is added again so a session that had already dropped
+                // out of the set is found from now on.
+                const userSessionsKey = this.getUserSessionsKey(userId);
+                const indexTtl = await this.indexTtlFor(userSessionsKey, ttlSeconds);
+                pipeline.sadd(userSessionsKey, sessionId);
+                if (indexTtl) {
+                    pipeline.expire(userSessionsKey, indexTtl);
                 }
             }
 

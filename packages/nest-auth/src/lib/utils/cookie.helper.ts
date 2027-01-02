@@ -27,7 +27,12 @@ export class CookieHelper {
             const [name, ...rest] = cookie.split('=');
             const value = rest.join('=').trim();
             if (name) {
-                cookies[name.trim()] = decodeURIComponent(value);
+                // A cookie of another script with a stray "%" must not fail the request.
+                try {
+                    cookies[name.trim()] = decodeURIComponent(value);
+                } catch {
+                    cookies[name.trim()] = value;
+                }
             }
         });
 

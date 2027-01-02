@@ -33,6 +33,8 @@ void main() async {
 
 `status` starts as `AuthStatus.unknown`; after `restore()` it settles into `authenticated` or `unauthenticated`. Use the `unknown` state to show a splash / loading screen.
 
+If the server cannot be reached at start (no network, a timeout, a 5xx), `restore()` keeps the stored tokens, leaves `status` at `unknown` and puts the failure in `lastError`: show a retry and call `restore()` again. Only a 401 or 403 ends in `unauthenticated`. A request fails with `TimeoutException` after `requestTimeout` (30 seconds by default, `NestAuthClient(requestTimeout: …)`).
+
 ### Methods
 
 | Method | Description |

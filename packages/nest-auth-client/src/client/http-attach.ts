@@ -295,10 +295,17 @@ export function attachToFetch(
       if (isSkipped) return existing;
 
       const headers = await client.getAuthHeaders(opts);
-      const merged: RequestInit = {
-        ...existing,
-        headers: { ...((existing.headers as Record<string, string>) ?? {}), ...headers },
-      };
+      let mergedHeaders: HeadersInit;
+      if (Array.isArray(existing.headers) || (typeof Headers !== 'undefined' && existing.headers instanceof Headers)) {
+        // A `Headers` instance spreads to `{}` and an array of pairs to index
+        // keys, so these two are merged through `Headers`.
+        const combined = new Headers(existing.headers);
+        for (const [name, value] of Object.entries(headers)) combined.set(name, value);
+        mergedHeaders = combined;
+      } else {
+        mergedHeaders = { ...((existing.headers as Record<string, string>) ?? {}), ...headers };
+      }
+      const merged: RequestInit = { ...existing, headers: mergedHeaders };
       if (client.shouldSendCookies()) {
         merged.credentials = 'include';
       }

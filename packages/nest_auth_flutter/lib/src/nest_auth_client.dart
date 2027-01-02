@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -32,6 +33,13 @@ class NestAuthClient {
   /// Header the trusted-device token is sent in (the backend's
   /// `mfa.trustDeviceStorageName`, default `nest_auth_device_trust`).
   final String trustDeviceHeaderName;
+
+  /// How long one request may take before it fails with a
+  /// [TimeoutException] (default 30 seconds, like the JS client).
+  final Duration requestTimeout;
+
+  /// The refresh in flight, shared by every caller until it completes.
+  Future<TokenPair?>? _refreshing;
 
   // Endpoint paths (relative to baseUrl; match the backend's auth controller).
   static const _loginPath = '/auth/login';
@@ -68,6 +76,7 @@ class NestAuthClient {
     TokenStorage? storage,
     http.Client? httpClient,
     this.trustDeviceHeaderName = 'nest_auth_device_trust',
+    this.requestTimeout = const Duration(seconds: 30),
   })  : baseUrl = baseUrl.endsWith('/')
             ? baseUrl.substring(0, baseUrl.length - 1)
             : baseUrl,
@@ -342,7 +351,14 @@ class NestAuthClient {
 
   /// Exchange the stored refresh token for a fresh pair. Returns null when
   /// there is nothing to refresh.
-  Future<TokenPair?> refresh() async {
+  ///
+  /// Calls made while a refresh is in flight share it: the backend rotates
+  /// refresh tokens and treats a second use of the same one as reuse, which
+  /// ends the session.
+  Future<TokenPair?> refresh() =>
+      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+
+  Future<TokenPair?> _refresh() async {
     final rt = await storage.read(_refreshKey);
     if (rt == null) return null;
     final json =
@@ -615,18 +631,19 @@ class NestAuthClient {
       if (token != null) headers['Authorization'] = 'Bearer $token';
     }
 
-    final http.Response res;
+    final Future<http.Response> pending;
     if (method == 'GET') {
-      res = await _http.get(uri, headers: headers);
+      pending = _http.get(uri, headers: headers);
     } else if (method == 'DELETE') {
-      res = await _http.delete(uri, headers: headers);
+      pending = _http.delete(uri, headers: headers);
     } else {
-      res = await _http.post(
+      pending = _http.post(
         uri,
         headers: headers,
         body: body == null ? null : jsonEncode(body),
       );
     }
+    final res = await pending.timeout(requestTimeout);
 
     // Transparent refresh-and-retry once on 401.
     if (res.statusCode == 401 && auth && !isRetry) {

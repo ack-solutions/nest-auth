@@ -19,7 +19,7 @@ import { NestAuthTenant } from '../../tenant/entities/tenant.entity';
 import { NestAuthUser } from './user.entity';
 import { NestAuthRole } from '../../role/entities/role.entity';
 import { chain } from 'lodash';
-import { getRolePermissionNames } from '../../role/utils/role-mapper.util';
+import { getGrantedPermissionNames } from '../../role/utils/role-mapper.util';
 import { NestAuthUserAccessStatusEnum } from '@ackplus/nest-auth-contracts';
 
 @Entity('nest_auth_user_accesses')
@@ -82,7 +82,7 @@ export class NestAuthUserAccess extends BaseEntity {
     async getPermissions(tenantId: string | null): Promise<string[]> {
         const roles = await this.getRoles(tenantId, true);
         return chain(roles)
-            .map((role) => getRolePermissionNames(role))
+            .map((role) => getGrantedPermissionNames(role))
             .flatten()
             .uniq()
             .value();

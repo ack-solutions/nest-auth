@@ -373,6 +373,7 @@ export class AuthController {
     @SkipMustChangePassword()
     @SkipEmailVerification()
     @Post('mfa/challenge')
+    @RateLimit('verificationSend')
     @SkipMfa()
     @UseGuards(NestAuthAuthGuard)
     async send2faCode(@Body('method') method: NestAuthMFAMethodEnum): Promise<NestAuthMfaCodeSentResponseDto> {
@@ -640,7 +641,8 @@ export class AuthController {
     @SkipMustChangePassword()
     @SkipEmailVerification()
     @Post('change-password')
-    @SkipMfa()
+    // No @SkipMfa: someone holding only the password must not be able to
+    // change it (and sign the owner out everywhere) before the second step.
     @UseGuards(NestAuthAuthGuard)
     @UseInterceptors(TokenResponseInterceptor)
     changePassword(@Body() input: NestAuthChangePasswordRequestDto): Promise<MessageResponseDto> {
@@ -848,10 +850,16 @@ export class AuthController {
     async verifySession() {
         const userId = await RequestContext.currentUserId();
         const session = RequestContext.currentSession();
+        const data: any = session?.data ?? {};
+        const mfaPending = !!((data.isMfaEnabled === true || data.user?.isMfaEnabled) && !data.isMfaVerified);
         return {
             valid: true,
             userId: userId,
             expiresAt: session?.expiresAt?.toISOString(),
+            // The sign-in stopped at the second step: the session exists but is
+            // refused on guarded routes. Server-side checks (the Next.js
+            // helpers) must not read it as signed in.
+            ...(mfaPending ? { mfaPending: true } : {}),
         };
     }
 

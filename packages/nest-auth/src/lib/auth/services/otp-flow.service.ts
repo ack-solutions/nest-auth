@@ -126,74 +126,140 @@ export class OtpFlowService {
         /** Must equal the `bindTo` the code was created with (see {@link CreateOtpParams.bindTo}). */
         bindTo?: string;
     }): Promise<void> {
-        const { userId, type, code, bindTo } = params;
-        const trimmed = code?.trim();
-        if (!trimmed) {
-            throw new BadRequestException({
-                message: 'Verification code is required',
-                code: ERROR_CODES.MISSING_REQUIRED_FIELD,
-            });
+        await validateAndConsumeOtp(this.otpRepository, { ...params, maxAttempts: this.otpConfig?.maxAttempts });
+    }
+}
+
+/**
+ * The one place a stored code is checked: expiry, the wrong-try limit and the
+ * contact binding. {@link OtpFlowService.validateAndConsume} and the
+ * passwordless provider both call it, so a code cannot be checked without them.
+ *
+ * @throws BadRequestException `VERIFICATION_CODE_INVALID` or `VERIFICATION_CODE_EXPIRED`
+ */
+export async function validateAndConsumeOtp(
+    repo: Repository<NestAuthOTP>,
+    params: { userId: string; type: NestAuthOTPTypeEnum; code: string; bindTo?: string; maxAttempts?: number },
+): Promise<void> {
+    // A new code starts with a fresh count of wrong tries, so "ask for a new
+    // code, guess, repeat" would never run out. This count is per person and
+    // kind of code, survives a new code, and is always on.
+    const failureKey = `${params.userId}:${params.type}`;
+    assertOtpTriesLeft(failureKey);
+    try {
+        await checkAndConsumeOtp(repo, params);
+    } catch (error) {
+        if ((error as any)?.getResponse?.()?.code === ERROR_CODES.VERIFICATION_CODE_INVALID) {
+            noteOtpFailure(failureKey);
         }
+        throw error;
+    }
+    otpFailures.delete(failureKey);
+}
 
-        const candidates = await this.otpRepository.find({
-            where: { userId, type },
-            order: { createdAt: 'DESC' },
-        });
+const OTP_MAX_FAILURES = 15;
+const OTP_FAILURE_WINDOW_MS = 15 * 60_000;
+const otpFailures = new Map<string, { count: number; since: number }>();
 
-        for (const row of candidates) {
-            const otp = await this.otpRepository.findOne({ where: { id: row.id } });
-            if (!otp) {
-                continue;
-            }
-
-            const expired = otp.expiresAt.getTime() <= Date.now();
-            const matches = await otp.validateCode(boundCode(trimmed, bindTo));
-            if (!matches) {
-                continue;
-            }
-            if (expired) {
-                throw new BadRequestException({
-                    message: 'Verification code has expired',
-                    code: ERROR_CODES.VERIFICATION_CODE_EXPIRED,
-                });
-            }
-            await this.otpRepository.remove(otp);
-            return;
-        }
-
-        // No code matched: this is a failed guess. Count it against the still-active
-        // codes and invalidate them once the attempt cap is reached, so a short
-        // numeric code can't be brute-forced within its TTL. Use an atomic
-        // `increment` (not load-then-save) because `code` is `select: false` and
-        // saving a partially-loaded entity would null it out — and so concurrent
-        // verifies each count.
-        const maxAttempts = this.otpConfig?.maxAttempts && this.otpConfig.maxAttempts > 0
-            ? this.otpConfig.maxAttempts
-            : 5;
-        const now = Date.now();
-        const activeIds = candidates.filter((o) => o.expiresAt.getTime() > now).map((o) => o.id);
-
-        if (activeIds.length > 0) {
-            await this.otpRepository.increment({ id: In(activeIds) }, 'attempts', 1);
-            const refreshed = await this.otpRepository.find({ where: { id: In(activeIds) } });
-            const exhaustedIds = refreshed.filter((o) => (o.attempts ?? 0) >= maxAttempts).map((o) => o.id);
-
-            if (exhaustedIds.length > 0) {
-                await this.otpRepository.delete({ id: In(exhaustedIds) });
-            }
-
-            // Every active code is now spent — tell the caller to request a new one.
-            if (refreshed.length > 0 && refreshed.every((o) => (o.attempts ?? 0) >= maxAttempts)) {
-                throw new BadRequestException({
-                    message: 'Too many invalid attempts. Please request a new verification code.',
-                    code: ERROR_CODES.VERIFICATION_CODE_INVALID,
-                });
-            }
-        }
-
+function assertOtpTriesLeft(key: string): void {
+    const entry = otpFailures.get(key);
+    if (!entry) return;
+    if (entry.since + OTP_FAILURE_WINDOW_MS <= Date.now()) {
+        otpFailures.delete(key);
+        return;
+    }
+    if (entry.count >= OTP_MAX_FAILURES) {
         throw new BadRequestException({
-            message: 'Invalid verification code',
+            message: 'Too many invalid attempts. Please try again in a few minutes.',
             code: ERROR_CODES.VERIFICATION_CODE_INVALID,
         });
     }
+}
+
+function noteOtpFailure(key: string): void {
+    const now = Date.now();
+    const entry = otpFailures.get(key);
+    if (entry && entry.since + OTP_FAILURE_WINDOW_MS > now) {
+        entry.count += 1;
+        return;
+    }
+    if (otpFailures.size > 10_000) {
+        for (const [k, e] of otpFailures) {
+            if (e.since + OTP_FAILURE_WINDOW_MS <= now) otpFailures.delete(k);
+        }
+    }
+    otpFailures.set(key, { count: 1, since: now });
+}
+
+async function checkAndConsumeOtp(
+    repo: Repository<NestAuthOTP>,
+    params: { userId: string; type: NestAuthOTPTypeEnum; code: string; bindTo?: string; maxAttempts?: number },
+): Promise<void> {
+    const { userId, type, code, bindTo } = params;
+    const trimmed = code?.trim();
+    if (!trimmed) {
+        throw new BadRequestException({
+            message: 'Verification code is required',
+            code: ERROR_CODES.MISSING_REQUIRED_FIELD,
+        });
+    }
+
+    const candidates = await repo.find({
+        where: { userId, type },
+        order: { createdAt: 'DESC' },
+    });
+
+    for (const row of candidates) {
+        const otp = await repo.findOne({ where: { id: row.id } });
+        if (!otp) {
+            continue;
+        }
+
+        const expired = otp.expiresAt.getTime() <= Date.now();
+        const matches = await otp.validateCode(boundCode(trimmed, bindTo));
+        if (!matches) {
+            continue;
+        }
+        if (expired) {
+            throw new BadRequestException({
+                message: 'Verification code has expired',
+                code: ERROR_CODES.VERIFICATION_CODE_EXPIRED,
+            });
+        }
+        await repo.remove(otp);
+        return;
+    }
+
+    // No code matched: this is a failed guess. Count it against the still-active
+    // codes and invalidate them once the attempt cap is reached, so a short
+    // numeric code can't be brute-forced within its TTL. Use an atomic
+    // `increment` (not load-then-save) because `code` is `select: false` and
+    // saving a partially-loaded entity would null it out — and so concurrent
+    // verifies each count.
+    const maxAttempts = params.maxAttempts && params.maxAttempts > 0 ? params.maxAttempts : 5;
+    const now = Date.now();
+    const activeIds = candidates.filter((o) => o.expiresAt.getTime() > now).map((o) => o.id);
+
+    if (activeIds.length > 0) {
+        await repo.increment({ id: In(activeIds) }, 'attempts', 1);
+        const refreshed = await repo.find({ where: { id: In(activeIds) } });
+        const exhaustedIds = refreshed.filter((o) => (o.attempts ?? 0) >= maxAttempts).map((o) => o.id);
+
+        if (exhaustedIds.length > 0) {
+            await repo.delete({ id: In(exhaustedIds) });
+        }
+
+        // Every active code is now spent — tell the caller to request a new one.
+        if (refreshed.length > 0 && refreshed.every((o) => (o.attempts ?? 0) >= maxAttempts)) {
+            throw new BadRequestException({
+                message: 'Too many invalid attempts. Please request a new verification code.',
+                code: ERROR_CODES.VERIFICATION_CODE_INVALID,
+            });
+        }
+    }
+
+    throw new BadRequestException({
+        message: 'Invalid verification code',
+        code: ERROR_CODES.VERIFICATION_CODE_INVALID,
+    });
 }

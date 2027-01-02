@@ -50,8 +50,13 @@ export class LockoutService {
         return m && m > 0 ? m : 10;
     }
 
+    /** Spaces are dropped so "+1 555…" and "+1555…" count as one account, as at sign-in. */
+    private norm(identifier: string): string {
+        return String(identifier).replace(/\s+/g, '').toLowerCase();
+    }
+
     private key(identifier: string, ip?: string): string {
-        return `${identifier.trim().toLowerCase()}:${ip ?? '-'}`;
+        return `${this.norm(identifier)}:${ip ?? '-'}`;
     }
 
     /** Is this identifier+IP currently locked? */
@@ -109,7 +114,7 @@ export class LockoutService {
 
     /** Clear lock state for an identifier across every IP (on successful login). */
     private resetForIdentifier(identifier: string): void {
-        const prefix = `${identifier.trim().toLowerCase()}:`;
+        const prefix = `${this.norm(identifier)}:`;
         for (const k of this.store.keys()) {
             if (k.startsWith(prefix)) this.store.delete(k);
         }
