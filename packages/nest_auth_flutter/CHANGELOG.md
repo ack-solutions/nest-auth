@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.23.0
+
+- **Added:** `listSessions()`, `revokeSession(id)` and `revokeOtherSessions()` for a
+  "your devices" screen (`SessionInfo`).
+- **Fixed:** two requests that got 401 at the same time each sent the same refresh
+  token, and the server ended the session. Token renewals are now shared.
+- **Fixed:** opening the app with no network (or the server down) ended in
+  `unauthenticated`. `restore()` now does that only on a 401 / 403; otherwise the
+  status stays `unknown` with the failure in `lastError`, and `restore()` can be
+  called again.
+- **Changed:** a request fails with `TimeoutException` after `requestTimeout`
+  (30 seconds by default); it used to wait without limit.
+- **Fixed:** `signup()` on the controller threw when the server makes the account
+  without signing in (`registration.autoLoginAfterSignup: false`).
+- Server-side security fixes in 2.23.0 need no SDK change; see the upgrade notes.
+
 ## 2.22.0
 
 - **Fixed:** `logout()` now sends the refresh token, so the server ends the session even

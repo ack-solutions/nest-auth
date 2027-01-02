@@ -1,5 +1,18 @@
 # @ackplus/nest-auth-client
 
+## 2.23.0
+
+### Minor Changes
+
+- b09112b: A person's own sessions: `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/revoke-others`, with `listSessions()` / `revokeSession()` / `revokeOtherSessions()` on the JS and Flutter clients. `registration.requireInvitation: true` is now enforced on every self-service way to make an account (`403 INVITATION_REQUIRED`), and a first social sign-in respects `registration.enabled: false`.
+- c0d4fb0: Security review before 2.23.0. Fixed: a passwordless code never expired and had no wrong-try limit; Google access-token and GitHub sign-in accepted a token issued to another app (`github.tokenCheckUrl` added); `mfa.required` was not enforced by the guard; with the Redis store a session could drop out of its owner's index and escape "sign out everywhere"; a switched-off role still gave its permissions; a pinned API key outlived its owner's membership; authenticator codes could be guessed without limit; `change-password` was open before the MFA code; an MFA-pending session read as signed in on optional-auth routes. Client fixes are listed in the changelog. Some answers change: see the 2.23.0 upgrade notes.
+
+### Patch Changes
+
+- Updated dependencies [b09112b]
+- Updated dependencies [c0d4fb0]
+  - @ackplus/nest-auth-contracts@2.23.0
+
 ## 2.22.0
 
 ### Minor Changes
